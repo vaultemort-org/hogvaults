@@ -8,16 +8,14 @@
 
 ## Production Vault setup
 
-```bash
-./scripts/init-vault.sh
-# or: ./scripts/run-dev-env-docker.sh shell ./scripts/init-vault.sh
-```
+Store unseal shares as hidden fields `share-1`, `share-2`, ... in the Bitwarden item.
 
-After a Vault restart or deployment:
+Each script logs in or unlocks Bitwarden, then locks it when finished.
 
 ```bash
-./scripts/unseal-vault.sh
-# or: ./scripts/run-dev-env-docker.sh shell ./scripts/unseal-vault.sh
+./scripts/run-dev-env-docker.sh shell ./scripts/init-vault.sh '[vault keys] vaultemort'
+# After a restart or deployment:
+./scripts/run-dev-env-docker.sh shell ./scripts/unseal-vault.sh '[vault keys] vaultemort'
 ```
 
 ## Deployment

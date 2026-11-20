@@ -1,0 +1,74 @@
+services:
+  shell:
+    profiles: ['shell']
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM rust:1-bookworm
+        WORKDIR /usr/app/
+        RUN apt-get update \
+         && apt-get install -y --no-install-recommends jq \
+         && rm -rf /var/lib/apt/lists/*
+        COPY --from=node:22-bookworm-slim /usr/local/ /usr/local/
+        RUN git config --global --add safe.directory /usr/app
+
+        # Install fly
+        RUN curl -L https://fly.io/install.sh | sh \
+         && echo 'export FLYCTL_INSTALL="/root/.fly"' >> ~/.profile \
+         && echo 'export PATH="$$FLYCTL_INSTALL/bin:$$PATH"' >> ~/.profile \
+         && cp /root/.fly/bin/flyctl /usr/local/bin/fly
+
+        RUN npm install -g pnpm@10
+
+    command: bash
+
+    environment:
+      FLY_ACCESS_TOKEN: ${FLY_ACCESS_TOKEN:-}
+
+    volumes:
+      - fly_config:/root/.fly
+      - ../../:/usr/app
+      - cargo_registry:/usr/local/cargo/registry
+      - cargo_target:/usr/app/target
+
+  vault:
+    build:
+      context: ../..
+      dockerfile: fly.Dockerfile
+
+    command: ./production-server-scripts/app-entry-state.sh
+
+    environment:
+      PERSISTENT_VOLUME_PATH: /mnt/persistent_volume
+
+    ports:
+      - '127.0.0.1:8200:8000'
+
+    volumes:
+      - persistent_volume:/mnt/persistent_volume
+
+    mem_limit: 512m
+    memswap_limit: 512m
+    stop_grace_period: 30s
+
+  ui:
+    build:
+      context: ../..
+      dockerfile: fly.Dockerfile
+
+    command: ./production-server-scripts/app-entry.sh
+    environment:
+      VAULTEMORT_APP_VALUT_ADDR: http://vault:8003
+      VAULTEMORT_APP_VAULT_AUDIT_ADDR: http://vault:8002
+
+    ports:
+      - '127.0.0.1:1337:8000'
+
+    depends_on:
+      - vault
+
+volumes:
+  fly_config:
+  cargo_registry:
+  cargo_target:
+  persistent_volume:

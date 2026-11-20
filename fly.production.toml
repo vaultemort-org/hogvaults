@@ -1,0 +1,89 @@
+app = 'vaultemort-stg'
+primary_region = 'nrt'
+kill_signal = 'SIGTERM'
+kill_timeout = '30s'
+
+[processes]
+  app = './production-server-scripts/app-entry.sh'
+  state = './production-server-scripts/app-entry-state.sh'
+
+[[vm]]
+  processes = ['app']
+  size = 'shared-cpu-1x'
+  memory = '256mb'
+
+[[vm]]
+  processes = ['state']
+  size = 'shared-cpu-1x'
+  memory = '512mb'
+
+[env]
+  VAULTEMORT_APP_VALUT_ADDR = 'http://state.process.vaultemort-stg.internal:8003'
+  VAULTEMORT_APP_VAULT_AUDIT_ADDR = 'http://state.process.vaultemort-stg.internal:8002'
+  PERSISTENT_VOLUME_PATH = '/mnt/persistent_volume'
+
+[mounts]
+  processes = ['state']
+  source = 'persistent_volume'
+  destination = '/mnt/persistent_volume'
+
+# app:
+# 1337 - Vaultemort UI and backend, public HTTPS (internal: 8000)
+#
+# state:
+# 8443 - Caddy limited Vault API, public HTTPS (internal: 8000)
+# 8002 - Rust vault_audit_api (private Fly network only)
+# 8003 - Caddy dashboard Vault API and health checks (private Fly network only)
+# 8200 - Vault API (localhost only)
+# 8201 - Vault cluster traffic (localhost only)
+[[services]]
+  processes = ['app']
+  internal_port = 8000
+  protocol = 'tcp'
+  auto_stop_machines = 'stop'
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [[services.ports]]
+    handlers = ['tls', 'http']
+    port = 1337
+
+  [[services.http_checks]]
+    method = 'GET'
+    path = '/health'
+    interval = '15s'
+    timeout = '3s'
+    grace_period = '10s'
+
+# Caddy's limited public Vault API. Port 8003 is private and is not mapped here.
+[[services]]
+  processes = ['state']
+  internal_port = 8000
+  protocol = 'tcp'
+
+  [[services.ports]]
+    handlers = ['tls', 'http']
+    port = 8443
+
+  [[services.tcp_checks]]
+    interval = '15s'
+    timeout = '3s'
+    grace_period = '20s'
+
+[checks.vault]
+  processes = ['state']
+  type = 'http'
+  port = 8003
+  method = 'GET'
+  path = '/health'
+  interval = '15s'
+  timeout = '3s'
+  grace_period = '20s'
+
+[[restart]]
+  policy = 'always'
+  processes = ['state']
+
+[build]
+  dockerfile = 'fly.Dockerfile'
+  ignorefile = 'fly.dockerignore'

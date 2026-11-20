@@ -1,0 +1,13 @@
+**
+!Cargo.toml
+!Cargo.lock
+!src/
+!src/**
+!production-server-scripts/
+!production-server-scripts/**
+**/node_modules
+**/dist
+**/coverage
+**/.env
+**/.env.*
+**/.DS_Store

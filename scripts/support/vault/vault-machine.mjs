@@ -33,6 +33,7 @@ export function runOnVaultMachine(remoteCommand, { input } = {}) {
 }
 
 export function callVault(method, vaultPath, { token, body } = {}) {
+  console.log(`Vault: ${method} /v1/${vaultPath}`);
   // curl reads the whole request from stdin, so tokens and secrets never appear in process arguments.
   // JSON string quoting is also valid curl config quoting for these values.
   const curlConfig = [

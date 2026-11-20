@@ -16,6 +16,7 @@ async function main() {
   const bitwardenItem = process.argv[2] ?? "[vault keys] vaultemort";
 
   // ==================== 1. Initialize and unseal Vault ====================
+  console.log("[1/8] Initialize and unseal Vault");
   const initStatus = callVault("GET", "sys/init");
   if (initStatus.initialized) {
     console.log("Vault already initialized.");
@@ -23,15 +24,24 @@ async function main() {
     console.log("Save the unseal shares and initial root token outside this Machine.");
     process.stdout.write(runOnVaultMachine("vault operator init -address=http://127.0.0.1:8200"));
     await ask(
-      `Save the unseal shares as hidden fields share-1, share-2, ... in Bitwarden item '${bitwardenItem}', then press Enter. `,
+      `Save hidden fields share-1, share-2, ... and root-token in Bitwarden item '${bitwardenItem}', then press Enter. `,
     );
   }
   unsealVault(bitwardenItem);
 
   // ==================== 2. Read setup credentials ====================
-  const setupToken = process.env.VAULT_TOKEN || (await ask("Vault setup token: ", { hidden: true }));
+  console.log("[2/8] Read setup credentials");
+  let setupToken = process.env.VAULT_TOKEN;
   if (!setupToken) {
-    throw new Error("A Vault setup token is required.");
+    console.log("Reading root-token from Bitwarden.");
+    run("bw sync");
+    const item = JSON.parse(run('bw get item "$BITWARDEN_ITEM"', {
+      env: { BITWARDEN_ITEM: bitwardenItem },
+    }));
+    setupToken = item.fields?.find((field) => field.name === "root-token")?.value;
+  }
+  if (!setupToken) {
+    throw new Error(`Add a hidden root-token field to Bitwarden item '${bitwardenItem}'.`);
   }
 
   const adminPassword = await ask("Password for vaultemort-admin: ", { hidden: true });
@@ -40,6 +50,7 @@ async function main() {
   }
 
   // ==================== 3. Configure audit devices ====================
+  console.log("[3/8] Configure audit devices");
   const auditDevices = callVault("GET", "sys/audit", { token: setupToken }).data;
   const auditFilePath = "/mnt/persistent_volume/audit/vault.json";
 
@@ -64,6 +75,7 @@ async function main() {
   }
 
   // ==================== 4. Enable KV and user login ====================
+  console.log("[4/8] Enable KV and user login");
   const appsMount = callVault("GET", "sys/mounts", { token: setupToken }).data["apps/"];
   if (!appsMount) {
     callVault("POST", "sys/mounts/apps", {
@@ -80,6 +92,7 @@ async function main() {
   }
 
   // ==================== 5. Configure the admin account ====================
+  console.log("[5/8] Configure the admin account");
   const adminPolicy = `path "apps/data/*" {
   capabilities = ["create", "read", "update", "delete"]
 }
@@ -124,6 +137,7 @@ path "sys/audit-hash/file" {
   });
 
   // ==================== 6. Configure Vault backups ====================
+  console.log("[6/8] Configure Vault backups");
   const backupPolicy = `path "sys/storage/raft/snapshot" {
   capabilities = ["read"]
 }
@@ -144,18 +158,21 @@ path "auth/token/renew-self" {
       period: "720h",
     },
   });
-  console.log(`VAULT_BACKUP_TOKEN=${backupTokenResponse.auth.client_token}`);
+  const backupToken = backupTokenResponse.auth.client_token;
+  if (!backupToken) {
+    throw new Error("Vault did not return a backup token.");
+  }
 
   // ==================== 7. Publish readiness ====================
+  console.log("[7/8] Publish readiness");
   runOnVaultMachine(`sh -c 'touch "$PERSISTENT_VOLUME_PATH/public-ready"'`);
-  console.log("Vaultemort is configured. Sign in with your Vault username and password.");
 
   // ==================== 8. Save token and redeploy Vault ====================
-  const backupToken = await ask("Paste the backup token value for Fly Secrets (Enter to skip): ", {
-    hidden: true,
-  });
-  if (!backupToken) {
-    return;
+  console.log("[8/8] Save the backup token and restart the state Machine");
+  const machines = JSON.parse(run('fly machine list --config "$FLY_CONFIG" --json'));
+  const stateMachines = machines.filter((machine) => machine.config?.metadata?.fly_process_group === "state");
+  if (stateMachines.length !== 1) {
+    throw new Error("Expected exactly one state Machine. No Machines have been restarted.");
   }
 
   process.stdout.write(
@@ -164,8 +181,11 @@ path "auth/token/renew-self" {
     }),
   );
 
-  console.log("Applying Fly secrets and restarting the Machine...");
-  run('fly secrets deploy --config "$FLY_CONFIG"', { output: "inherit" });
+  console.log(`Applying staged secrets to state Machine ${stateMachines[0].id}; keeping its current image.`);
+  run('fly machine update "$STATE_MACHINE_ID" --config "$FLY_CONFIG" --yes --skip-health-checks', {
+    env: { STATE_MACHINE_ID: stateMachines[0].id },
+    output: "inherit",
+  });
 
   console.log("Waiting for Vault to respond after the restart...");
   let vaultResponds = false;
@@ -184,6 +204,7 @@ path "auth/token/renew-self" {
 
   console.log("Unsealing Vault again with the shares from Bitwarden.");
   unsealVault(bitwardenItem);
+  console.log("Vaultemort is configured. Sign in with your Vault username and password.");
 }
 
 await main();

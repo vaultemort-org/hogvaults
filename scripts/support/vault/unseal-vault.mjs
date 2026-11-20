@@ -13,9 +13,11 @@ export function main(bitwardenItem = process.argv[2] ?? "[vault keys] vaultemort
   }
 
   // ==================== 2. Sync Bitwarden ====================
+  console.log("Syncing Bitwarden.");
   run("bw sync");
 
   // ==================== 3. Read and submit unseal shares ====================
+  console.log("Reading unseal shares from Bitwarden.");
   const item = JSON.parse(run('bw get item "$BITWARDEN_ITEM"', {
     env: { BITWARDEN_ITEM: bitwardenItem },
   }));

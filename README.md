@@ -8,7 +8,7 @@
 
 ## Production Vault setup
 
-Store unseal shares as hidden fields `share-1`, `share-2`, ... in the Bitwarden item.
+Store hidden fields `share-1`, `share-2`, ... and `root-token` in the Bitwarden item; setup saves the backup token to Fly automatically.
 
 Each script logs in or unlocks Bitwarden, then locks it when finished.
 

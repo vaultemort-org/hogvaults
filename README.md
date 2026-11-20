@@ -18,6 +18,18 @@ Each script logs in or unlocks Bitwarden, then locks it when finished.
 ./scripts/run-dev-env-docker.sh shell ./scripts/unseal-vault.sh '[vault keys] vaultemort'
 ```
 
+## Native Vault UI
+
+Run these in separate terminals, open http://localhost:1337/ui/, and stop both commands when finished.
+
+```bash
+# Terminal 1
+NO_PORT=1 ./scripts/run-dev-env-docker.sh shell fly ssh console -a vaultemort-stg --process-group state --pty -C 'caddy reverse-proxy --from http://:18200 --to http://127.0.0.1:8200'
+
+# Terminal 2
+./scripts/run-dev-env-docker.sh shell fly proxy 8000:18200 state.process.vaultemort-stg.internal -a vaultemort-stg --bind-addr 0.0.0.0
+```
+
 ## Deployment
 
 The UI deploys from `master`; state deploys through a manual GitHub Actions trigger.

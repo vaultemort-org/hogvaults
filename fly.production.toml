@@ -6,6 +6,7 @@ kill_timeout = '30s'
 [processes]
   app = './production-server-scripts/app-entry.sh'
   state = './production-server-scripts/app-entry-state.sh'
+  demo = './production-server-scripts/app-entry-demo.sh'
 
 [[vm]]
   processes = ['app']
@@ -17,10 +18,16 @@ kill_timeout = '30s'
   size = 'shared-cpu-1x'
   memory = '512mb'
 
+[[vm]]
+  processes = ['demo']
+  size = 'shared-cpu-1x'
+  memory = '256mb'
+
 [env]
   VAULTEMORT_APP_VALUT_ADDR = 'http://state.process.vaultemort-stg.internal:8003'
   VAULTEMORT_APP_VAULT_AUDIT_ADDR = 'http://state.process.vaultemort-stg.internal:8002'
   PERSISTENT_VOLUME_PATH = '/mnt/persistent_volume'
+  DEMO_VAULT_ADDR = 'http://state.process.vaultemort-stg.internal:8000'
 
 [mounts]
   processes = ['state']
@@ -36,6 +43,9 @@ kill_timeout = '30s'
 # 8003 - Caddy dashboard Vault API and health checks (private Fly network only)
 # 8200 - Vault API (localhost only)
 # 8201 - Vault cluster traffic (localhost only)
+#
+# demo:
+# 1443 - Demo secret values as JSON, public HTTPS (internal: 8000)
 [[services]]
   processes = ['app']
   internal_port = 8000
@@ -70,6 +80,24 @@ kill_timeout = '30s'
     timeout = '3s'
     grace_period = '20s'
 
+[[services]]
+  processes = ['demo']
+  internal_port = 8000
+  protocol = 'tcp'
+  auto_stop_machines = 'off'
+  auto_start_machines = true
+
+  [[services.ports]]
+    handlers = ['tls', 'http']
+    port = 1443
+
+  [[services.http_checks]]
+    method = 'GET'
+    path = '/health'
+    interval = '15s'
+    timeout = '3s'
+    grace_period = '20s'
+
 [checks.vault]
   processes = ['state']
   type = 'http'
@@ -83,6 +111,10 @@ kill_timeout = '30s'
 [[restart]]
   policy = 'always'
   processes = ['state']
+
+[[restart]]
+  policy = 'always'
+  processes = ['demo']
 
 [build]
   dockerfile = 'fly.Dockerfile'

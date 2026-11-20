@@ -15,6 +15,10 @@ path = "src/backend/main.rs"
 name = "backend-audits"
 path = "src/backend-audits/main.rs"
 
+[[bin]]
+name = "vaultemort-demo"
+path = "src/demo/main.rs"
+
 [dependencies]
 axum = "0.8"
 reqwest = { version = "0.12", default-features = false, features = ["json"] }

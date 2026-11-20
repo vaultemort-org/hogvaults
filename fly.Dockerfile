@@ -21,11 +21,12 @@ WORKDIR /usr/app
 COPY Cargo.toml Cargo.lock ./
 COPY src/backend ./src/backend
 COPY src/backend-audits ./src/backend-audits
+COPY src/demo ./src/demo
 
 RUN cargo test --locked \
  && cargo build --release --locked \
  && mkdir -p dist \
- && cp target/release/vaultemort target/release/backend-audits dist/
+ && cp target/release/vaultemort target/release/backend-audits target/release/vaultemort-demo dist/
 
 
 #
@@ -44,6 +45,7 @@ COPY --from=hashicorp/vault:1.21.4 /bin/vault /usr/local/bin/vault
 COPY --from=caddy:2.11-alpine /usr/bin/caddy /usr/local/bin/caddy
 COPY --from=builder-backend /usr/app/dist/vaultemort /usr/local/bin/vaultemort
 COPY --from=builder-backend /usr/app/dist/backend-audits /usr/local/bin/backend-audits
+COPY --from=builder-backend /usr/app/dist/vaultemort-demo /usr/local/bin/vaultemort-demo
 COPY --from=builder-frontend /usr/app/dist ./public
 COPY production-server-scripts ./production-server-scripts
 RUN chmod +x ./production-server-scripts/*.sh

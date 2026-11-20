@@ -2,7 +2,13 @@
 
 set -euo pipefail
 
-cd "$(dirname "${BASH_SOURCE[0]}")"
+bitwarden_status=$(bw status | jq -r '.status')
+if [[ "$bitwarden_status" == locked ]]; then
+  session=$(bw unlock --raw)
+else
+  session=$(bw login --raw)
+fi
 
-fly_config="../fly.production.toml"
-fly ssh console --config "$fly_config" --process-group state --pty -C /usr/app/production-server-scripts/unseal-vault.sh
+trap 'bw lock >/dev/null' EXIT
+
+BW_SESSION="$session" node "$(dirname "${BASH_SOURCE[0]}")/support/vault/unseal-vault.mjs" "$@"

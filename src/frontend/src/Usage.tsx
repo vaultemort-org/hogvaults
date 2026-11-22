@@ -1,10 +1,11 @@
 import { useState } from "react";
 import hljs from "highlight.js/lib/core";
 import bash from "highlight.js/lib/languages/bash";
+import { useTranslation } from "./i18n";
 
 hljs.registerLanguage("bash", bash);
 hljs.registerLanguage("hcl", (syntax) => ({
-  keywords: { keyword: "auto_auth method env_template exec", literal: "true false null" },
+  keywords: { keyword: "auto_auth method config env_template exec", literal: "true false null" },
   contains: [
     syntax.QUOTE_STRING_MODE,
     syntax.HASH_COMMENT_MODE,
@@ -26,6 +27,7 @@ function highlightExample(code: string) {
 }
 
 function CodeExample({ title, children }: { title: string; children: string }) {
+  const { t } = useTranslation();
   const [status, setStatus] = useState("");
 
   async function copy() {
@@ -42,8 +44,8 @@ function CodeExample({ title, children }: { title: string; children: string }) {
       <div className="code-heading">
         <h2>{title}</h2>
         <div className="actions">
-          <span className="hint" role="status">{status}</span>
-          <button onClick={copy} aria-label={`Copy ${title}`}>Copy</button>
+          <span className="hint" role="status">{t(status)}</span>
+          <button onClick={copy} aria-label={t("Copy {name}", { name: title })}>{t("Copy")}</button>
         </div>
       </div>
       <pre tabIndex={0}><code dangerouslySetInnerHTML={{ __html: highlightExample(children) }} /></pre>
@@ -56,6 +58,7 @@ export function Usage({ app, apps, names }: {
   apps: string[];
   names: Record<string, string>;
 }) {
+  const { t } = useTranslation();
   const [chosenApp, setChosenApp] = useState(app);
   const appPath = chosenApp || apps[0] || "website";
   const vaultUrl = new URL(window.location.origin);
@@ -64,12 +67,12 @@ export function Usage({ app, apps, names }: {
 
   return (
     <main id="main" className="workspace guide">
-      <a className="back" href="#/">← Back to apps</a>
+      <a className="back" href="#/">{t("← Back to apps")}</a>
       <div>
-        <h1>Usage</h1>
-        <p className="muted guide-intro">Create an app token in the app’s Tokens section and set its value as <code>VAULT_TOKEN</code>. Set your Vaultemort address below, then map your secrets and start the app:</p>
+        <h1>{t("Usage")}</h1>
+        <p className="muted guide-intro">{t("Create an app token in the app’s Tokens section and set its value as")} <code>VAULT_TOKEN</code>{t(". Set your Vaultemort address below, then map your secrets and start the app:")}</p>
       </div>
-      {apps.length > 0 && <label className="guide-app">App
+      {apps.length > 0 && <label className="guide-app">{t("App")}
         <select value={appPath} onChange={(event) => setChosenApp(event.target.value)}>
           {apps.map((path) => <option key={path} value={path}>{names[path] || path}</option>)}
         </select>

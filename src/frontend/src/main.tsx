@@ -76,10 +76,8 @@ function Vaultemort() {
   });
   const [showGuide, setShowGuide] = useState(window.location.hash === "#/usage");
   const [session, setSession] = useState("");
-  const [loginMethod, setLoginMethod] = useState("userpass");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [loginToken, setLoginToken] = useState("");
   const [sealStatus, setSealStatus] = useState("Checking Vault…");
   const [apps, setApps] = useState<string[]>([]);
   const [appNames, setAppNames] = useState<Record<string, string>>({});
@@ -262,19 +260,13 @@ function Vaultemort() {
     setError("");
 
     try {
-      let token = loginToken;
-      if (loginMethod === "userpass") {
-        const response = await vaultRequest(`login/${encodeURIComponent(username).replace(/%40/g, "@")}`, "", {
-          method: "POST",
-          body: JSON.stringify({ password }),
-        });
-        token = response.auth.client_token;
-      } else {
-        await vaultRequest("session", token);
-      }
+      const response = await vaultRequest(`login/${encodeURIComponent(username).replace(/%40/g, "@")}`, "", {
+        method: "POST",
+        body: JSON.stringify({ password }),
+      });
+      const token = response.auth.client_token;
 
       setPassword("");
-      setLoginToken("");
       setSession(token);
       await refreshApps(token);
     } catch (cause) {
@@ -501,18 +493,8 @@ function Vaultemort() {
           <h1>Sign in to Vaultemort.</h1>
           {sealStatus && <p className="muted" role="status">{sealStatus}</p>}
           <form onSubmit={login}>
-            <label>Login method
-              <select value={loginMethod} onChange={(event) => setLoginMethod(event.target.value)}>
-                <option value="userpass">Vault username & password</option>
-                <option value="token">Vault token</option>
-              </select>
-            </label>
-            {loginMethod === "userpass" ? <>
-              <label>Username<input autoComplete="username" required value={username} onChange={(event) => setUsername(event.target.value)} /></label>
-              <label>Password<input type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} /></label>
-            </> : (
-              <label>Token<input type="password" autoComplete="off" required value={loginToken} onChange={(event) => setLoginToken(event.target.value)} /></label>
-            )}
+            <label>Username<input autoComplete="username" required value={username} onChange={(event) => setUsername(event.target.value)} /></label>
+            <label>Password<input type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} /></label>
             <button className="primary" disabled={busy}>{busy ? "Signing in…" : "Open your vault"}</button>
           </form>
         </main>

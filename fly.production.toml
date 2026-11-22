@@ -1,4 +1,4 @@
-app = 'vaultemort-stg'
+app = 'vaultemort'
 primary_region = 'nrt'
 kill_signal = 'SIGTERM'
 kill_timeout = '30s'
@@ -18,8 +18,8 @@ kill_timeout = '30s'
   memory = '256mb'
 
 [env]
-  VAULTEMORT_APP_VALUT_ADDR = 'http://state.process.vaultemort-stg.internal:8003'
-  VAULTEMORT_APP_VAULT_AUDIT_ADDR = 'http://state.process.vaultemort-stg.internal:8002'
+  VAULTEMORT_APP_VALUT_ADDR = 'http://state.process.vaultemort.internal:8003'
+  VAULTEMORT_APP_VAULT_AUDIT_ADDR = 'http://state.process.vaultemort.internal:8002'
   PERSISTENT_VOLUME_PATH = '/mnt/persistent_volume'
 
 [mounts]

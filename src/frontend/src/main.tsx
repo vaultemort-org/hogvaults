@@ -141,7 +141,7 @@ function Vaultemort() {
       .then((status) => {
         if (!status.initialized) setSealStatus("Private Vault initialization required.");
         else if (status.sealed) setSealStatus("Vault is sealed. Unseal through the private operator connection.");
-        else setSealStatus("Vault is unsealed");
+        else setSealStatus("");
       })
       .catch(() => setSealStatus("Vault is unavailable"));
   }, [session]);
@@ -467,7 +467,7 @@ function Vaultemort() {
           <img src="/vaultemort-logo.png" alt="Vaultemort" width={216} height={48} />
         </span>
         <nav aria-label="Account">
-          <a href="#/" aria-current={!showGuide ? "page" : undefined} onClick={() => openApp("")}>Apps</a>
+          {session && <a href="#/" aria-current={!showGuide ? "page" : undefined} onClick={() => openApp("")}>Apps</a>}
           <a href="#/fetch-secrets" aria-current={showGuide ? "page" : undefined}>Usage</a>
           <button
             className="theme-toggle"
@@ -492,7 +492,7 @@ function Vaultemort() {
       ) : !session ? (
         <main id="main" className="login">
           <h1>Sign in to Vaultemort.</h1>
-          <p className="muted" role="status">{sealStatus}</p>
+          {sealStatus && <p className="muted" role="status">{sealStatus}</p>}
           <form onSubmit={login}>
             <label>Login method
               <select value={loginMethod} onChange={(event) => setLoginMethod(event.target.value)}>

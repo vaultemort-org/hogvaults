@@ -43,9 +43,9 @@
   --focus: #737373;
   --error: #c50000;
   --error-surface: #fff5f5;
-  --syntax-keyword: #404040;
-  --syntax-string: #525252;
-  --syntax-variable: #262626;
+  --syntax-keyword: #7c3aed;
+  --syntax-string: #a34716;
+  --syntax-variable: #005cc5;
   color: var(--ink);
   background: var(--canvas);
   font-size: 14px;
@@ -67,9 +67,9 @@
   --focus: #a3a3a3;
   --error: #ff8b8b;
   --error-surface: #291415;
-  --syntax-keyword: #d4d4d4;
-  --syntax-string: #a3a3a3;
-  --syntax-variable: #e5e5e5;
+  --syntax-keyword: #c4a0ff;
+  --syntax-string: #f2b383;
+  --syntax-variable: #79b8ff;
 }
 
 * { box-sizing: border-box; }

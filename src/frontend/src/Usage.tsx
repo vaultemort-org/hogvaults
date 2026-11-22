@@ -4,7 +4,7 @@ import bash from "highlight.js/lib/languages/bash";
 
 hljs.registerLanguage("bash", bash);
 hljs.registerLanguage("hcl", (syntax) => ({
-  keywords: { keyword: "auto_auth method env_template exec", literal: "true false null" },
+  keywords: { keyword: "auto_auth method config env_template exec", literal: "true false null" },
   contains: [
     syntax.QUOTE_STRING_MODE,
     syntax.HASH_COMMENT_MODE,

@@ -562,7 +562,10 @@ function Vaultemort() {
     <div className="shell">
       <a className="skip-link" href="#main">Skip to content</a>
       <header className="topbar">
-        <span className="brand">Vaultemort</span>
+        <span className="brand">
+          <img src="/vaultemort-icon.png" alt="" width={32} height={32} />
+          Vaultemort
+        </span>
         <nav aria-label="Account">
           <a href="#/" aria-current={!showGuide ? "page" : undefined} onClick={() => openApp("")}>Apps</a>
           <a href="#/fetch-secrets" aria-current={showGuide ? "page" : undefined}>Usage</a>

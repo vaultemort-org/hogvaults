@@ -29,10 +29,10 @@ pub(crate) fn frontend(state: UiState, frontend_directory: String) -> Router {
             get(vault_actions::action).post(apps::save_secrets),
         )
         .route("/api/vault/metadata/{name}", get(vault_actions::action))
-        .route("/api/vault/login/{name}", post(vault_actions::action))
+        .route("/api/vault/login/{name}", post(vault_actions::login))
         .route(
             "/api/vault/session",
-            get(vault_actions::action).delete(vault_actions::action),
+            get(vault_actions::session).delete(vault_actions::action),
         )
         .route(
             "/api/vault/apps/{name}",

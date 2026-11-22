@@ -269,8 +269,7 @@ function Vaultemort() {
         });
         token = response.auth.client_token;
       } else {
-        const response = await vaultRequest("session", token);
-        if (response.data.policies.includes("root")) throw new Error("Use a dashboard administrator token, not root.");
+        await vaultRequest("session", token);
       }
 
       setPassword("");

@@ -8,4 +8,5 @@ mod _tests {
     mod api;
     mod apps;
     mod info;
+    mod vault_actions;
 }

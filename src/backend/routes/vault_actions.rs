@@ -1,11 +1,12 @@
 use axum::{
     Json,
     body::Bytes,
-    extract::State,
+    extract::{Path, State},
     http::{HeaderMap, Method, StatusCode, Uri, header},
     response::{IntoResponse, Response},
 };
-use serde_json::Value;
+use serde::Deserialize;
+use serde_json::{Value, json};
 
 use crate::{UiState, routes::api::TokenUsageRequest, utils::api_error::ApiError};
 
@@ -14,7 +15,6 @@ pub(crate) async fn action(
     method: Method,
     uri: Uri,
     headers: HeaderMap,
-    body: Bytes,
 ) -> Result<Response, ApiError> {
     let (upstream_method, upstream_path, requires_token) = resolve_vault_action(&method, &uri)
         .ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "Invalid Vault action"))?;
@@ -24,27 +24,89 @@ pub(crate) async fn action(
         token = Some(read_vault_token(&headers)?);
     }
 
-    if !body.is_empty() {
-        let json: Value = serde_json::from_slice(&body)
-            .map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "Expected a JSON object"))?;
-
-        if !json.is_object() {
-            return Err(ApiError::new(
-                StatusCode::BAD_REQUEST,
-                "Expected a JSON object",
-            ));
-        }
-    }
-
     forward_request(
         &state,
         &state.vault_address,
         upstream_method,
         &upstream_path,
         token,
-        body,
+        Bytes::new(),
     )
     .await
+}
+
+#[derive(Deserialize)]
+pub(crate) struct LoginRequest {
+    password: String,
+}
+
+pub(crate) async fn login(
+    State(state): State<UiState>,
+    Path(username): Path<String>,
+    headers: HeaderMap,
+    Json(request): Json<LoginRequest>,
+) -> Result<Json<Value>, ApiError> {
+    reject_namespaces(&headers)?;
+
+    if !is_valid_name(&username) {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "Invalid username"));
+    }
+
+    let anonymous_vault = UserVault {
+        state: &state,
+        token: None,
+    };
+    let response = anonymous_vault
+        .request(
+            Method::POST,
+            &format!("auth/userpass/login/{username}"),
+            Some(json!({ "password": request.password })),
+        )
+        .await?;
+
+    let is_root = response["auth"]["policies"]
+        .as_array()
+        .is_some_and(|policies| policies.contains(&json!("root")));
+
+    if is_root {
+        let root_vault = UserVault {
+            state: &state,
+            token: response["auth"]["client_token"].as_str(),
+        };
+        root_vault
+            .request(Method::POST, "auth/token/revoke-self", None)
+            .await?;
+
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "Use a dashboard administrator account, not root.",
+        ));
+    }
+
+    Ok(Json(response))
+}
+
+pub(crate) async fn session(
+    State(state): State<UiState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    let vault = UserVault::from_headers(&state, &headers)?;
+    let session = vault
+        .request(Method::GET, "auth/token/lookup-self", None)
+        .await?;
+
+    let is_root = session["data"]["policies"]
+        .as_array()
+        .is_some_and(|policies| policies.contains(&json!("root")));
+
+    if is_root {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "Use a dashboard administrator token, not root.",
+        ));
+    }
+
+    Ok(Json(session))
 }
 
 pub(crate) async fn token_usage(
@@ -83,12 +145,6 @@ fn resolve_vault_action(method: &Method, uri: &Uri) -> Option<(Method, String, b
         (&Method::GET, "metadata", _) if valid_name => {
             (Method::GET, format!("/v1/apps/metadata/{name}"), true)
         }
-        (&Method::POST, "login", _) if valid_name => (
-            Method::POST,
-            format!("/v1/auth/userpass/login/{name}"),
-            false,
-        ),
-        (&Method::GET, "session", "") => (Method::GET, "/v1/auth/token/lookup-self".into(), true),
         (&Method::DELETE, "session", "") => {
             (Method::POST, "/v1/auth/token/revoke-self".into(), true)
         }
@@ -109,7 +165,7 @@ pub(crate) fn is_valid_name(name: &str) -> bool {
 
 pub(crate) struct UserVault<'a> {
     state: &'a UiState,
-    token: &'a str,
+    token: Option<&'a str>,
 }
 
 impl<'a> UserVault<'a> {
@@ -119,7 +175,10 @@ impl<'a> UserVault<'a> {
     ) -> Result<Self, ApiError> {
         let token = read_vault_token(headers)?;
 
-        Ok(Self { state, token })
+        Ok(Self {
+            state,
+            token: Some(token),
+        })
     }
 
     pub(crate) async fn request(
@@ -132,8 +191,11 @@ impl<'a> UserVault<'a> {
         let mut request = self
             .state
             .client
-            .request(method, format!("{}/v1/{path}", self.state.vault_address))
-            .header("X-Vault-Token", self.token);
+            .request(method, format!("{}/v1/{path}", self.state.vault_address));
+
+        if let Some(token) = self.token {
+            request = request.header("X-Vault-Token", token);
+        }
 
         if let Some(body) = body {
             request = request.json(&body);

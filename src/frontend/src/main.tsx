@@ -7,7 +7,7 @@ import {
   type SecretField,
 } from "./vault";
 import "./styles.css";
-import { FetchSecrets } from "./FetchSecrets";
+import { Usage } from "./Usage";
 
 const VAULT_LOOKUP_BATCH_SIZE = 8;
 const USAGE_ACCESSORS_PER_REQUEST = 100;
@@ -68,7 +68,13 @@ function Modal({ title, onClose, children, busy }: {
 }
 
 function Vaultemort() {
-  const [showGuide, setShowGuide] = useState(window.location.hash === "#/fetch-secrets");
+  const [theme, setTheme] = useState<"light" | "dark">(() => {
+    const savedTheme = localStorage.getItem("vaultemort-theme");
+    if (savedTheme === "light" || savedTheme === "dark") return savedTheme;
+    if (window.matchMedia("(prefers-color-scheme: dark)").matches) return "dark";
+    return "light";
+  });
+  const [showGuide, setShowGuide] = useState(window.location.hash === "#/usage");
   const [session, setSession] = useState("");
   const [loginMethod, setLoginMethod] = useState("userpass");
   const [username, setUsername] = useState("");
@@ -107,9 +113,14 @@ function Vaultemort() {
   const dirty = JSON.stringify(fields) !== JSON.stringify(savedFields);
 
   useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem("vaultemort-theme", theme);
+  }, [theme]);
+
+  useEffect(() => {
     function navigate() {
       if (window.location.hash === "#main") return;
-      setShowGuide(window.location.hash === "#/fetch-secrets");
+      setShowGuide(window.location.hash === "#/usage");
     }
     window.addEventListener("hashchange", navigate);
     return () => window.removeEventListener("hashchange", navigate);
@@ -130,7 +141,7 @@ function Vaultemort() {
       .then((status) => {
         if (!status.initialized) setSealStatus("Private Vault initialization required.");
         else if (status.sealed) setSealStatus("Vault is sealed. Unseal through the private operator connection.");
-        else setSealStatus("Vault is unsealed");
+        else setSealStatus("");
       })
       .catch(() => setSealStatus("Vault is unavailable"));
   }, [session]);
@@ -453,23 +464,35 @@ function Vaultemort() {
       <a className="skip-link" href="#main">Skip to content</a>
       <header className="topbar">
         <span className="brand">
-          <img src="/vaultemort-icon.png" alt="" width={32} height={32} />
-          Vaultemort
+          <img src="/vaultemort-logo.png" alt="Vaultemort" width={216} height={48} />
         </span>
         <nav aria-label="Account">
-          <a href="#/" aria-current={!showGuide ? "page" : undefined} onClick={() => openApp("")}>Apps</a>
-          <a href="#/fetch-secrets" aria-current={showGuide ? "page" : undefined}>Usage</a>
+          {session && <a href="#/" aria-current={!showGuide ? "page" : undefined} onClick={() => openApp("")}>Apps</a>}
+          <a href="#/usage" aria-current={showGuide ? "page" : undefined}>Usage</a>
+          <button
+            className="theme-toggle"
+            aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+            title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+            onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              {theme === "dark" ? <>
+                <circle cx="12" cy="12" r="4" />
+                <path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5" />
+              </> : <path d="M20.9 13A9 9 0 0 1 11 3.1 9 9 0 1 0 20.9 13Z" />}
+            </svg>
+          </button>
           {session && <button disabled={busy} onClick={logout}>Sign out</button>}
         </nav>
       </header>
       {!modal && notifications}
 
       {showGuide ? (
-        <FetchSecrets app={app} apps={apps} names={appNames} />
+        <Usage app={app} apps={apps} names={appNames} />
       ) : !session ? (
         <main id="main" className="login">
           <h1>Sign in to Vaultemort.</h1>
-          <p className="muted" role="status">{sealStatus}</p>
+          {sealStatus && <p className="muted" role="status">{sealStatus}</p>}
           <form onSubmit={login}>
             <label>Login method
               <select value={loginMethod} onChange={(event) => setLoginMethod(event.target.value)}>
@@ -654,7 +677,10 @@ function Vaultemort() {
         <p className="hint">History starts when auditing was enabled. Rotated files and activity before auditing are not included.</p>
         <button className="primary" onClick={closeModal}>Done</button>
       </Modal>}
-      <footer>Vaultemort</footer>
+      <footer>
+        <span>© 2026–now Vaultemort™</span>
+        <span>Made with &lt;3 by <a href="https://infinition.jp/">Infinition</a></span>
+      </footer>
     </div>
   );
 }

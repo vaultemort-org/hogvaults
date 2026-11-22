@@ -612,7 +612,7 @@ function Vaultemort() {
 
       {modal === "app" && <Modal title="Create app" busy={busy} onClose={closeModal}>
         <form onSubmit={createApp}>
-          <label>App name<input autoFocus required maxLength={63} placeholder="website" value={newApp} onChange={(event) => setNewApp(event.target.value)} /></label>
+          <label>App name<input autoFocus required maxLength={63} value={newApp} onChange={(event) => setNewApp(event.target.value)} /></label>
           <p className="hint">Lowercase letters, numbers, hyphens, and underscores.</p>
           <button className="primary" disabled={busy}>{busy ? "Creating…" : "Create app"}</button>
         </form>

@@ -131,6 +131,7 @@ p { line-height: 1.6; }
 .brand img { display: block; width: 216px; height: auto; }
 :root[data-theme="dark"] .brand img { filter: invert(1); }
 .theme-toggle { display: inline-grid; place-items: center; width: 32px; padding: 0; flex-shrink: 0; }
+.language-picker { width: auto; min-height: 32px; padding-block: 5px; font-size: 13px; }
 nav { display: flex; align-items: center; flex-wrap: wrap; gap: 24px; }
 nav > a { color: var(--muted); }
 nav > a[aria-current="page"] { color: var(--ink); text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: 8px; }

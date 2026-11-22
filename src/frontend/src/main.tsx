@@ -685,8 +685,8 @@ function Vaultemort() {
         <button className="primary" onClick={closeModal}>Done</button>
       </Modal>}
       <footer>
-        <span>© 2026–now Vaultemort™</span>
         <span>Made with &lt;3 by <a href="https://infinition.jp/">Infinition</a></span>
+        <span>© 2026–now Vaultemort™</span>
       </footer>
     </div>
   );

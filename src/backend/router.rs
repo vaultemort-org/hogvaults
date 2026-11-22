@@ -3,11 +3,15 @@ use axum::{
     extract::DefaultBodyLimit,
     http::{HeaderValue, StatusCode, header},
     middleware,
-    routing::{get, post},
+    routing::{delete, get, patch, post},
 };
 use tower_http::{services::ServeDir, set_header::SetResponseHeaderLayer};
 
-use crate::{UiState, routes::vault_actions, utils::middleware::limit_requests};
+use crate::{
+    UiState,
+    routes::{apps, vault_actions},
+    utils::middleware::limit_requests,
+};
 
 #[cfg(test)]
 #[path = "routes/_tests/split.rs"]
@@ -16,31 +20,31 @@ mod tests;
 pub(crate) fn frontend(state: UiState, frontend_directory: String) -> Router {
     let routes = Router::new()
         .route("/api/vault/status", get(vault_actions::action))
-        .route("/api/vault/apps", get(vault_actions::action))
+        .route(
+            "/api/vault/apps",
+            get(vault_actions::action).post(apps::create_app),
+        )
         .route(
             "/api/vault/secrets/{name}",
-            get(vault_actions::action).post(vault_actions::action),
+            get(vault_actions::action).post(apps::save_secrets),
         )
-        .route(
-            "/api/vault/metadata/{name}",
-            get(vault_actions::action)
-                .post(vault_actions::action)
-                .delete(vault_actions::action),
-        )
+        .route("/api/vault/metadata/{name}", get(vault_actions::action))
         .route("/api/vault/login/{name}", post(vault_actions::action))
         .route(
             "/api/vault/session",
             get(vault_actions::action).delete(vault_actions::action),
         )
         .route(
-            "/api/vault/tokens",
-            get(vault_actions::action).post(vault_actions::action),
+            "/api/vault/apps/{name}",
+            patch(apps::rename_app).delete(apps::delete_app),
         )
-        .route("/api/vault/lookup-token", post(vault_actions::action))
-        .route("/api/vault/revoke-token", post(vault_actions::action))
         .route(
-            "/api/vault/app-policy/{name}",
-            axum::routing::put(vault_actions::action),
+            "/api/vault/apps/{name}/tokens",
+            get(apps::list_tokens).post(apps::create_token),
+        )
+        .route(
+            "/api/vault/apps/{name}/tokens/{accessor}",
+            delete(apps::revoke_token),
         )
         .route("/api/token-usage", post(vault_actions::token_usage))
         .layer(DefaultBodyLimit::max(2 * 1024 * 1024))

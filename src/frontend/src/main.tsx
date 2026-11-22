@@ -1,11 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import {
-  applicationPolicy,
-  fieldsToValues,
   jsonRequest,
   parseSecretJson,
-  validatePathSegment,
   vaultRequest,
   VaultError,
   type SecretField,
@@ -22,14 +19,7 @@ type AppToken = {
   creation_time: number;
   expire_time: string | null;
   period?: number;
-  policies: string[];
-  meta?: { vaultemort_app?: string };
 };
-
-function belongsToApp(token: AppToken, app: string) {
-  return token.meta?.vaultemort_app === app && token.policies.length === 1 &&
-    token.policies[0] === `vaultemort-app-${app}`;
-}
 
 type UsageEvent = {
   time: string;
@@ -226,31 +216,8 @@ function Vaultemort() {
     setUsageTruncated(false);
 
     try {
-      const response = await vaultRequest("tokens", token);
-      const accessors: string[] = response.data.keys;
-      const appTokens: AppToken[] = [];
-
-      for (let offset = 0; offset < accessors.length; offset += VAULT_LOOKUP_BATCH_SIZE) {
-        if (requestId !== tokenRequest.current) return;
-        const batch = accessors.slice(offset, offset + VAULT_LOOKUP_BATCH_SIZE);
-        const batchTokens = await Promise.all(batch.map(async (accessor) => {
-          try {
-            const lookup = await vaultRequest("lookup-token", token, {
-              method: "POST",
-              body: JSON.stringify({ accessor }),
-            });
-            const details: AppToken = { ...lookup.data, accessor };
-            if (belongsToApp(details, selectedApp)) return details;
-          } catch (cause) {
-            // A token can expire between listing its accessor and looking it up.
-            if (!(cause instanceof VaultError && [400, 404].includes(cause.status))) throw cause;
-          }
-          return null;
-        }));
-        for (const details of batchTokens) {
-          if (details) appTokens.push(details);
-        }
-      }
+      const response = await vaultRequest(`apps/${selectedApp}/tokens`, token);
+      const appTokens: AppToken[] = response.tokens;
 
       if (requestId !== tokenRequest.current) return;
       setTokens(appTokens.sort((first, second) => second.creation_time - first.creation_time));
@@ -359,22 +326,13 @@ function Vaultemort() {
     setBusy(true);
     setError("");
     try {
-      const name = validatePathSegment(newApp.trim());
-      if (apps.some((path) => (appNames[path] || path) === name)) {
-        throw new Error("An app with this name already exists.");
-      }
-
-      const id = crypto.randomUUID();
-      await vaultRequest(`secrets/${id}`, session, {
+      const name = newApp.trim();
+      const response = await vaultRequest("apps", session, {
         method: "POST",
-        body: JSON.stringify({ data: {}, options: { cas: 0 } }),
-      });
-      await vaultRequest(`metadata/${id}`, session, {
-        method: "POST",
-        body: JSON.stringify({ custom_metadata: { vaultemort_name: name } }),
+        body: JSON.stringify({ name }),
       });
       closeModal();
-      setApp(id);
+      setApp(response.id);
       setNotice(`Created ${name}.`);
       await refreshApps(session);
     } catch (cause) {
@@ -392,9 +350,9 @@ function Vaultemort() {
     try {
       const response = await vaultRequest(`secrets/${app}`, session, {
         method: "POST",
-        body: JSON.stringify({ data: fieldsToValues(fields) }),
+        body: JSON.stringify({ secrets: fields }),
       });
-      setVersion(response.data.version);
+      setVersion(response.version);
       setSavedFields(fields);
       setNotice(`Saved ${appLabel}.`);
     } catch (cause) {
@@ -409,25 +367,7 @@ function Vaultemort() {
     setBusy(true);
     setError("");
     try {
-      await vaultRequest(`app-policy/${app}`, session, {
-        method: "PUT", body: JSON.stringify({ policy: `path "apps/data/${app}" { capabilities = ["deny"] }` }),
-      });
-      const listed = await vaultRequest("tokens", session);
-      for (const accessor of listed.data.keys) {
-        try {
-          const lookup = await vaultRequest("lookup-token", session, {
-            method: "POST", body: JSON.stringify({ accessor }),
-          });
-          if (belongsToApp(lookup.data, app)) {
-            await vaultRequest("revoke-token", session, {
-              method: "POST", body: JSON.stringify({ accessor }),
-            });
-          }
-        } catch (cause) {
-          if (!(cause instanceof VaultError && [400, 404].includes(cause.status))) throw cause;
-        }
-      }
-      await vaultRequest(`metadata/${app}`, session, { method: "DELETE" });
+      await vaultRequest(`apps/${app}`, session, { method: "DELETE" });
       setApp("");
       setFields([]);
       setTokens([]);
@@ -446,20 +386,10 @@ function Vaultemort() {
     setBusy(true);
     setError("");
     try {
-      const name = validatePathSegment(newApp.trim());
-      if (apps.some((path) => path !== app && (appNames[path] || path) === name)) {
-        throw new Error("An app with this name already exists.");
-      }
-
-      const metadata = await vaultRequest(`metadata/${app}`, session);
-      await vaultRequest(`metadata/${app}`, session, {
-        method: "POST",
-        body: JSON.stringify({
-          custom_metadata: {
-            ...metadata.data.custom_metadata,
-            vaultemort_name: name,
-          },
-        }),
+      const name = newApp.trim();
+      await vaultRequest(`apps/${app}`, session, {
+        method: "PATCH",
+        body: JSON.stringify({ name }),
       });
       setAppNames((current) => ({ ...current, [app]: name }));
       closeModal();
@@ -477,37 +407,15 @@ function Vaultemort() {
     setBusy(true);
     setError("");
     try {
-      const policyName = `vaultemort-app-${app}`;
-      await vaultRequest(`app-policy/${app}`, session, {
-        method: "PUT",
-        body: JSON.stringify({ policy: applicationPolicy(app) }),
-      });
-
-      const options: Record<string, unknown> = {
-        display_name: tokenName.trim() || app,
-        policies: [policyName],
-        no_default_policy: true,
-        no_parent: true,
-        meta: { vaultemort_app: app },
-      };
-      if (tokenHours === "periodic") {
-        options.period = "24h";
-        options.renewable = true;
-      } else {
-        options.ttl = `${tokenHours}h`;
-        options.explicit_max_ttl = `${tokenHours}h`;
-        options.renewable = false;
-      }
-
-      const response = await vaultRequest("tokens", session, {
+      const response = await vaultRequest(`apps/${app}/tokens`, session, {
         method: "POST",
-        body: JSON.stringify(options),
+        body: JSON.stringify({ name: tokenName, expiry: tokenHours }),
       });
-      setCreatedToken(response.auth.client_token);
+      setCreatedToken(response.token);
       if (tokenHours === "periodic") {
-        setNotice(`Token created. Renew within ${response.auth.lease_duration} seconds to keep it active.`);
+        setNotice(`Token created. Renew within ${response.lease_duration} seconds to keep it active.`);
       } else {
-        setNotice(`Token created. Expires in ${response.auth.lease_duration} seconds.`);
+        setNotice(`Token created. Expires in ${response.lease_duration} seconds.`);
       }
       await refreshTokens(app, session);
     } catch (cause) {
@@ -521,14 +429,7 @@ function Vaultemort() {
     setBusy(true);
     setError("");
     try {
-      const lookup = await vaultRequest("lookup-token", session, {
-        method: "POST", body: JSON.stringify({ accessor }),
-      });
-      if (!belongsToApp(lookup.data, app)) throw new Error("Token does not belong to this app.");
-      await vaultRequest("revoke-token", session, {
-        method: "POST",
-        body: JSON.stringify({ accessor }),
-      });
+      await vaultRequest(`apps/${app}/tokens/${accessor}`, session, { method: "DELETE" });
       setNotice("Token revoked.");
       await refreshTokens(app, session);
     } catch (cause) {

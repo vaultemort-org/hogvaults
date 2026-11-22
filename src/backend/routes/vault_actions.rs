@@ -18,7 +18,11 @@ pub(crate) async fn action(
 ) -> Result<Response, ApiError> {
     let (upstream_method, upstream_path, requires_token) = resolve_vault_action(&method, &uri)
         .ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "Invalid Vault action"))?;
-    let token = read_vault_token(&headers, requires_token)?;
+    reject_namespaces(&headers)?;
+    let mut token = None;
+    if requires_token {
+        token = Some(read_vault_token(&headers)?);
+    }
 
     if !body.is_empty() {
         let json: Value = serde_json::from_slice(&body)
@@ -48,7 +52,7 @@ pub(crate) async fn token_usage(
     headers: HeaderMap,
     Json(request): Json<TokenUsageRequest>,
 ) -> Result<Response, ApiError> {
-    let token = read_vault_token(&headers, true)?;
+    let token = read_vault_token(&headers)?;
     let body = serde_json::to_vec(&request).expect("token usage request is serializable");
 
     forward_request(
@@ -56,7 +60,7 @@ pub(crate) async fn token_usage(
         &state.vault_audit_address,
         Method::POST,
         "/api/token-usage",
-        token,
+        Some(token),
         body.into(),
     )
     .await
@@ -69,20 +73,15 @@ fn resolve_vault_action(method: &Method, uri: &Uri) -> Option<(Method, String, b
     let action_path = uri.path().strip_prefix("/api/vault/")?;
     let (action, name) = action_path.split_once('/').unwrap_or((action_path, ""));
 
-    let valid_name = !name.is_empty()
-        && name.len() <= 128
-        && name.as_bytes()[0].is_ascii_alphanumeric()
-        && name
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || b"_-.@".contains(&byte));
+    let valid_name = is_valid_name(name);
     let (upstream_method, path, requires_token) = match (method, action, name) {
         (&Method::GET, "status", "") => (Method::GET, "/v1/sys/seal-status".into(), false),
         (&Method::GET, "apps", "") => (Method::GET, "/v1/apps/metadata?list=true".into(), true),
-        (&Method::GET | &Method::POST, "secrets", _) if valid_name => {
-            (method.clone(), format!("/v1/apps/data/{name}"), true)
+        (&Method::GET, "secrets", _) if valid_name => {
+            (Method::GET, format!("/v1/apps/data/{name}"), true)
         }
-        (&Method::GET | &Method::POST | &Method::DELETE, "metadata", _) if valid_name => {
-            (method.clone(), format!("/v1/apps/metadata/{name}"), true)
+        (&Method::GET, "metadata", _) if valid_name => {
+            (Method::GET, format!("/v1/apps/metadata/{name}"), true)
         }
         (&Method::POST, "login", _) if valid_name => (
             Method::POST,
@@ -93,30 +92,79 @@ fn resolve_vault_action(method: &Method, uri: &Uri) -> Option<(Method, String, b
         (&Method::DELETE, "session", "") => {
             (Method::POST, "/v1/auth/token/revoke-self".into(), true)
         }
-        (&Method::GET, "tokens", "") => (
-            Method::GET,
-            "/v1/auth/token/accessors?list=true".into(),
-            true,
-        ),
-        (&Method::POST, "tokens", "") => (Method::POST, "/v1/auth/token/create".into(), true),
-        (&Method::POST, "lookup-token", "") => {
-            (Method::POST, "/v1/auth/token/lookup-accessor".into(), true)
-        }
-        (&Method::POST, "revoke-token", "") => {
-            (Method::POST, "/v1/auth/token/revoke-accessor".into(), true)
-        }
-        (&Method::PUT, "app-policy", _) if valid_name => (
-            Method::PUT,
-            format!("/v1/sys/policies/acl/vaultemort-app-{name}"),
-            true,
-        ),
         _ => return None,
     };
 
     Some((upstream_method, path, requires_token))
 }
 
-fn read_vault_token(headers: &HeaderMap, required: bool) -> Result<Option<&str>, ApiError> {
+pub(crate) fn is_valid_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 128
+        && name.as_bytes()[0].is_ascii_alphanumeric()
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"_-.@".contains(&byte))
+}
+
+pub(crate) struct UserVault<'a> {
+    state: &'a UiState,
+    token: &'a str,
+}
+
+impl<'a> UserVault<'a> {
+    pub(crate) fn from_headers(
+        state: &'a UiState,
+        headers: &'a HeaderMap,
+    ) -> Result<Self, ApiError> {
+        let token = read_vault_token(headers)?;
+
+        Ok(Self { state, token })
+    }
+
+    pub(crate) async fn request(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> Result<Value, ApiError> {
+        let unavailable = || ApiError::new(StatusCode::BAD_GATEWAY, "Vault could not be reached");
+        let mut request = self
+            .state
+            .client
+            .request(method, format!("{}/v1/{path}", self.state.vault_address))
+            .header("X-Vault-Token", self.token);
+
+        if let Some(body) = body {
+            request = request.json(&body);
+        }
+
+        let response = request.send().await.map_err(|_| unavailable())?;
+        let status = response.status();
+
+        if status.is_redirection() {
+            return Err(unavailable());
+        }
+
+        let body: Value = response.json().await.unwrap_or_default();
+
+        if !status.is_success() {
+            let errors = body["errors"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect();
+
+            return Err(ApiError { status, errors });
+        }
+
+        Ok(body)
+    }
+}
+
+fn reject_namespaces(headers: &HeaderMap) -> Result<(), ApiError> {
     if headers.contains_key("X-Vault-Namespace") {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
@@ -124,17 +172,17 @@ fn read_vault_token(headers: &HeaderMap, required: bool) -> Result<Option<&str>,
         ));
     }
 
-    if !required {
-        return Ok(None);
-    }
+    Ok(())
+}
 
-    let token = headers
+fn read_vault_token(headers: &HeaderMap) -> Result<&str, ApiError> {
+    reject_namespaces(headers)?;
+
+    headers
         .get("X-Vault-Token")
         .and_then(|value| value.to_str().ok())
         .filter(|token| !token.trim().is_empty())
-        .ok_or_else(|| ApiError::new(StatusCode::UNAUTHORIZED, "Sign in to continue"))?;
-
-    Ok(Some(token))
+        .ok_or_else(|| ApiError::new(StatusCode::UNAUTHORIZED, "Sign in to continue"))
 }
 
 async fn forward_request(

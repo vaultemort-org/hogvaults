@@ -82,17 +82,24 @@ async fn ui_calls_only_fixed_vault_actions() {
         StatusCode::FORBIDDEN
     );
 
-    for body in ["invalid json", "null", "[]", "\"text\""] {
+    for body in [
+        "invalid json",
+        "null",
+        "[]",
+        "\"text\"",
+        r#"{"secrets":{"key":1}}"#,
+    ] {
         let response = ui
             .client
             .post(format!("{}/api/vault/secrets/example", ui.vault_address))
             .header("X-Vault-Token", "example-token")
+            .header("Content-Type", "application/json")
             .body(body)
             .send()
             .await
             .unwrap();
 
-        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert!(response.status().is_client_error());
     }
 
     assert_eq!(upstream_calls.load(Ordering::Relaxed), 0);

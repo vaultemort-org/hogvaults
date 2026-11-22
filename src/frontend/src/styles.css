@@ -203,6 +203,7 @@ td:last-child { text-align: right; }
 .guide ul { margin: 0; padding-left: 24px; }
 .code-example { min-width: 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
 .code-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; background: var(--inset); border-bottom: 1px solid var(--border); }
+.code-heading .actions { align-items: center; }
 .code-example pre { margin: 0; padding: 20px; overflow-x: auto; background: var(--surface); }
 .code-example code { line-height: 1.7; }
 .code-example .hljs-keyword, .code-example .hljs-literal { color: var(--syntax-keyword); }

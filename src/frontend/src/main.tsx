@@ -7,7 +7,7 @@ import {
   type SecretField,
 } from "./vault";
 import "./styles.css";
-import { FetchSecrets } from "./FetchSecrets";
+import { Usage } from "./Usage";
 
 const VAULT_LOOKUP_BATCH_SIZE = 8;
 const USAGE_ACCESSORS_PER_REQUEST = 100;
@@ -74,7 +74,7 @@ function Vaultemort() {
     if (window.matchMedia("(prefers-color-scheme: dark)").matches) return "dark";
     return "light";
   });
-  const [showGuide, setShowGuide] = useState(window.location.hash === "#/fetch-secrets");
+  const [showGuide, setShowGuide] = useState(window.location.hash === "#/usage");
   const [session, setSession] = useState("");
   const [loginMethod, setLoginMethod] = useState("userpass");
   const [username, setUsername] = useState("");
@@ -120,7 +120,7 @@ function Vaultemort() {
   useEffect(() => {
     function navigate() {
       if (window.location.hash === "#main") return;
-      setShowGuide(window.location.hash === "#/fetch-secrets");
+      setShowGuide(window.location.hash === "#/usage");
     }
     window.addEventListener("hashchange", navigate);
     return () => window.removeEventListener("hashchange", navigate);
@@ -468,7 +468,7 @@ function Vaultemort() {
         </span>
         <nav aria-label="Account">
           {session && <a href="#/" aria-current={!showGuide ? "page" : undefined} onClick={() => openApp("")}>Apps</a>}
-          <a href="#/fetch-secrets" aria-current={showGuide ? "page" : undefined}>Usage</a>
+          <a href="#/usage" aria-current={showGuide ? "page" : undefined}>Usage</a>
           <button
             className="theme-toggle"
             aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
@@ -488,7 +488,7 @@ function Vaultemort() {
       {!modal && notifications}
 
       {showGuide ? (
-        <FetchSecrets app={app} apps={apps} names={appNames} />
+        <Usage app={app} apps={apps} names={appNames} />
       ) : !session ? (
         <main id="main" className="login">
           <h1>Sign in to Vaultemort.</h1>

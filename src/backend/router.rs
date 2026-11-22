@@ -22,7 +22,7 @@ pub(crate) fn frontend(state: UiState, frontend_directory: String) -> Router {
         .route("/api/vault/status", get(vault_actions::action))
         .route(
             "/api/vault/apps",
-            get(vault_actions::action).post(apps::create_app),
+            get(apps::list_apps).post(apps::create_app),
         )
         .route(
             "/api/vault/secrets/{name}",

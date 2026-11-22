@@ -111,3 +111,34 @@ async fn rejects_root_sessions_without_revoking_them() {
     assert_eq!(status, StatusCode::FORBIDDEN);
     assert!(revoked_tokens.lock().unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn rejects_malformed_vault_responses_instead_of_signing_in() {
+    let bodies = [
+        "not json",
+        r#"{ "data": {} }"#,
+        r#"{ "auth": { "client_token": "issued-token" } }"#,
+        r#"{ "auth": { "client_token": "issued-token", "policies": [null] },
+            "data": { "policies": [null] } }"#,
+    ];
+
+    for body in bodies {
+        let vault = Router::new().fallback(move || async move { body });
+        let state = app_state_with_fake_vault(vault).await;
+        let state = UiState {
+            vault_address: state.vault_address,
+            vault_audit_address: "http://127.0.0.1:1".into(),
+            client: state.client,
+            requests: Arc::new(Semaphore::new(16)),
+        };
+
+        assert_eq!(
+            sign_in(state.clone()).await.unwrap_err(),
+            StatusCode::BAD_GATEWAY
+        );
+        assert_eq!(
+            look_up_session(state).await.unwrap_err(),
+            StatusCode::BAD_GATEWAY
+        );
+    }
+}

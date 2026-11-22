@@ -4,7 +4,6 @@ import {
   jsonRequest,
   parseSecretJson,
   vaultRequest,
-  VaultError,
   type SecretField,
 } from "./vault";
 import "./styles.css";
@@ -175,34 +174,25 @@ function Vaultemort() {
   }, [session, app]);
 
   async function refreshApps(token: string) {
-    try {
-      const response = await vaultRequest("apps", token);
-      const paths: string[] = response.data.keys.filter((key: string) => !key.endsWith("/"));
-      const pathNamePairs: [string, string][] = [];
+    const response = await vaultRequest("apps", token);
+    const paths: string[] = response.apps;
+    const pathNamePairs: [string, string][] = [];
 
-      for (let offset = 0; offset < paths.length; offset += VAULT_LOOKUP_BATCH_SIZE) {
-        const batch = paths.slice(offset, offset + VAULT_LOOKUP_BATCH_SIZE);
-        const batchPairs = await Promise.all(batch.map(async (path) => {
-          const metadata = await vaultRequest(`metadata/${path}`, token);
-          const customName = metadata.data.custom_metadata?.vaultemort_name;
-          let name = path;
-          if (typeof customName === "string" && customName) name = customName;
-          return [path, name] as [string, string];
-        }));
-        pathNamePairs.push(...batchPairs);
-      }
-
-      const namesByPath = Object.fromEntries(pathNamePairs);
-      setAppNames(namesByPath);
-      setApps(paths.sort((first, second) => namesByPath[first].localeCompare(namesByPath[second])));
-    } catch (cause) {
-      if (cause instanceof VaultError && cause.status === 404) {
-        setApps([]);
-        setAppNames({});
-      } else {
-        throw cause;
-      }
+    for (let offset = 0; offset < paths.length; offset += VAULT_LOOKUP_BATCH_SIZE) {
+      const batch = paths.slice(offset, offset + VAULT_LOOKUP_BATCH_SIZE);
+      const batchPairs = await Promise.all(batch.map(async (path) => {
+        const metadata = await vaultRequest(`metadata/${path}`, token);
+        const customName = metadata.data.custom_metadata?.vaultemort_name;
+        let name = path;
+        if (typeof customName === "string" && customName) name = customName;
+        return [path, name] as [string, string];
+      }));
+      pathNamePairs.push(...batchPairs);
     }
+
+    const namesByPath = Object.fromEntries(pathNamePairs);
+    setAppNames(namesByPath);
+    setApps(paths.sort((first, second) => namesByPath[first].localeCompare(namesByPath[second])));
   }
 
   async function refreshTokens(selectedApp: string, token: string) {
@@ -349,7 +339,7 @@ function Vaultemort() {
     try {
       const response = await vaultRequest(`secrets/${app}`, session, {
         method: "POST",
-        body: JSON.stringify({ secrets: fields }),
+        body: JSON.stringify({ version, secrets: fields }),
       });
       setVersion(response.version);
       setSavedFields(fields);

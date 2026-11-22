@@ -9,13 +9,23 @@ use uuid::Uuid;
 
 use crate::{
     UiState,
-    routes::vault_actions::{UserVault, is_valid_name},
+    routes::vault_actions::{UserVault, invalid_vault_response, is_valid_name, read_policies},
     utils::api_error::ApiError,
 };
 
 #[derive(Deserialize)]
 pub(crate) struct AppNameRequest {
     name: String,
+}
+
+pub(crate) async fn list_apps(
+    State(state): State<UiState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    let vault = UserVault::from_headers(&state, &headers)?;
+    let apps = list_app_ids(&vault).await?;
+
+    Ok(Json(json!({ "apps": apps })))
 }
 
 pub(crate) async fn create_app(
@@ -75,18 +85,13 @@ pub(crate) async fn rename_app(
         ));
     }
 
-    let metadata_path = format!("apps/metadata/{app}");
-    let mut metadata = vault.request(Method::GET, &metadata_path, None).await?;
-    let mut custom_metadata = metadata["data"]["custom_metadata"].take();
-    if !custom_metadata.is_object() {
-        custom_metadata = json!({});
-    }
-    custom_metadata["vaultemort_name"] = json!(name);
+    let mut custom_metadata = read_custom_metadata(&vault, &app).await?;
+    custom_metadata.insert("vaultemort_name".into(), json!(name));
 
     vault
         .request(
             Method::POST,
-            &metadata_path,
+            &format!("apps/metadata/{app}"),
             Some(json!({ "custom_metadata": custom_metadata })),
         )
         .await?;
@@ -96,6 +101,7 @@ pub(crate) async fn rename_app(
 
 #[derive(Deserialize)]
 pub(crate) struct SaveSecretsRequest {
+    version: u64,
     secrets: Vec<SecretField>,
 }
 
@@ -115,6 +121,13 @@ pub(crate) async fn save_secrets(
 
     if !is_valid_name(&app) {
         return Err(ApiError::new(StatusCode::BAD_REQUEST, "Invalid app"));
+    }
+
+    if request.version == 0 {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "Reload the app before saving.",
+        ));
     }
 
     let mut secrets = Map::new();
@@ -140,11 +153,14 @@ pub(crate) async fn save_secrets(
         .request(
             Method::POST,
             &format!("apps/data/{app}"),
-            Some(json!({ "data": secrets })),
+            Some(json!({ "data": secrets, "options": { "cas": request.version } })),
         )
         .await?;
+    let Some(version) = response["data"]["version"].as_u64() else {
+        return Err(invalid_vault_response());
+    };
 
-    Ok(Json(json!({ "version": response["data"]["version"] })))
+    Ok(Json(json!({ "version": version })))
 }
 
 #[derive(Deserialize)]
@@ -161,7 +177,7 @@ pub(crate) async fn create_token(
 ) -> Result<Json<Value>, ApiError> {
     let vault = UserVault::from_headers(&state, &headers)?;
 
-    if !is_valid_name(&app) {
+    if !is_valid_app_id(&app) {
         return Err(ApiError::new(StatusCode::BAD_REQUEST, "Invalid app"));
     }
 
@@ -228,10 +244,16 @@ path "auth/token/renew-self" {{
     let response = vault
         .request(Method::POST, "auth/token/create", Some(options))
         .await?;
+    let (Some(token), Some(lease_duration)) = (
+        response["auth"]["client_token"].as_str(),
+        response["auth"]["lease_duration"].as_u64(),
+    ) else {
+        return Err(invalid_vault_response());
+    };
 
     Ok(Json(json!({
-        "token": response["auth"]["client_token"],
-        "lease_duration": response["auth"]["lease_duration"],
+        "token": token,
+        "lease_duration": lease_duration,
     })))
 }
 
@@ -242,7 +264,7 @@ pub(crate) async fn delete_app(
 ) -> Result<StatusCode, ApiError> {
     let vault = UserVault::from_headers(&state, &headers)?;
 
-    if !is_valid_name(&app) {
+    if !is_valid_app_id(&app) {
         return Err(ApiError::new(StatusCode::BAD_REQUEST, "Invalid app"));
     }
 
@@ -291,7 +313,7 @@ pub(crate) async fn list_tokens(
 ) -> Result<Json<Value>, ApiError> {
     let vault = UserVault::from_headers(&state, &headers)?;
 
-    if !is_valid_name(&app) {
+    if !is_valid_app_id(&app) {
         return Err(ApiError::new(StatusCode::BAD_REQUEST, "Invalid app"));
     }
 
@@ -307,7 +329,7 @@ pub(crate) async fn revoke_token(
 ) -> Result<StatusCode, ApiError> {
     let vault = UserVault::from_headers(&state, &headers)?;
 
-    if !is_valid_name(&app) || !is_valid_name(&accessor) {
+    if !is_valid_app_id(&app) || !is_valid_name(&accessor) {
         return Err(ApiError::new(StatusCode::BAD_REQUEST, "Invalid app token"));
     }
 
@@ -319,7 +341,7 @@ pub(crate) async fn revoke_token(
         )
         .await?;
 
-    if !belongs_to_app(&lookup["data"], &app) {
+    if !belongs_to_app(&lookup["data"], &app)? {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
             "Token does not belong to this app.",
@@ -342,14 +364,15 @@ async fn find_app_tokens(vault: &UserVault<'_>, app: &str) -> Result<Vec<Value>,
         .request(Method::GET, "auth/token/accessors?list=true", None)
         .await?;
     let Some(accessors) = listed["data"]["keys"].as_array() else {
-        return Err(ApiError::new(
-            StatusCode::BAD_GATEWAY,
-            "Invalid response from Vault",
-        ));
+        return Err(invalid_vault_response());
     };
 
     let mut tokens = Vec::new();
     for accessor in accessors {
+        let Some(accessor) = accessor.as_str().filter(|accessor| is_valid_name(accessor)) else {
+            return Err(invalid_vault_response());
+        };
+
         let lookup = vault
             .request(
                 Method::POST,
@@ -359,7 +382,7 @@ async fn find_app_tokens(vault: &UserVault<'_>, app: &str) -> Result<Vec<Value>,
             .await;
 
         let mut token = match lookup {
-            Ok(mut lookup) => lookup["data"].take(),
+            Ok(mut lookup) => lookup.get_mut("data").map(Value::take).unwrap_or_default(),
             Err(error)
                 if matches!(
                     error.status,
@@ -371,8 +394,8 @@ async fn find_app_tokens(vault: &UserVault<'_>, app: &str) -> Result<Vec<Value>,
             Err(error) => return Err(error),
         };
 
-        if belongs_to_app(&token, app) {
-            token["accessor"] = accessor.clone();
+        if belongs_to_app(&token, app)? {
+            token["accessor"] = json!(accessor);
             tokens.push(token);
         }
     }
@@ -380,16 +403,19 @@ async fn find_app_tokens(vault: &UserVault<'_>, app: &str) -> Result<Vec<Value>,
     Ok(tokens)
 }
 
+fn is_valid_app_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 63
+        && !id.starts_with(['-', '_'])
+        && id.bytes().all(|byte| {
+            byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"_-".contains(&byte)
+        })
+}
+
 fn validate_app_name(name: &str) -> Result<&str, ApiError> {
     let name = name.trim();
-    let valid = !name.is_empty()
-        && name.len() <= 63
-        && !name.starts_with(['-', '_'])
-        && name.bytes().all(|byte| {
-            byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"_-".contains(&byte)
-        });
 
-    if !valid {
+    if !is_valid_app_id(name) {
         return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
             "Use 1–63 lowercase letters, numbers, hyphens, or underscores.",
@@ -399,46 +425,85 @@ fn validate_app_name(name: &str) -> Result<&str, ApiError> {
     Ok(name)
 }
 
-async fn find_app_with_name(vault: &UserVault<'_>, name: &str) -> Result<Option<String>, ApiError> {
+async fn list_app_ids(vault: &UserVault<'_>) -> Result<Vec<String>, ApiError> {
     let listed = match vault
         .request(Method::GET, "apps/metadata?list=true", None)
         .await
     {
         Ok(listed) => listed,
-        Err(error) if error.status == StatusCode::NOT_FOUND => return Ok(None),
+        Err(error) if error.status == StatusCode::NOT_FOUND => return Ok(Vec::new()),
         Err(error) => return Err(error),
     };
-    let Some(paths) = listed["data"]["keys"].as_array() else {
-        return Err(ApiError::new(
-            StatusCode::BAD_GATEWAY,
-            "Invalid response from Vault",
-        ));
+    let Some(keys) = listed["data"]["keys"].as_array() else {
+        return Err(invalid_vault_response());
     };
 
-    for path in paths.iter().filter_map(Value::as_str) {
-        if path.ends_with('/') {
-            continue;
-        }
+    let mut ids = Vec::new();
+    for key in keys {
+        let Some(key) = key.as_str() else {
+            return Err(invalid_vault_response());
+        };
 
-        let metadata = vault
-            .request(Method::GET, &format!("apps/metadata/{path}"), None)
-            .await?;
-        let mut app_name = path;
-        if let Some(custom_name) = metadata["data"]["custom_metadata"]["vaultemort_name"].as_str()
+        if is_valid_name(key) {
+            ids.push(key.to_owned());
+        }
+    }
+
+    Ok(ids)
+}
+
+async fn read_custom_metadata(
+    vault: &UserVault<'_>,
+    app: &str,
+) -> Result<Map<String, Value>, ApiError> {
+    let metadata = vault
+        .request(Method::GET, &format!("apps/metadata/{app}"), None)
+        .await?;
+
+    match metadata
+        .get("data")
+        .and_then(|data| data.get("custom_metadata"))
+    {
+        Some(Value::Object(custom_metadata)) => Ok(custom_metadata.clone()),
+        Some(Value::Null) => Ok(Map::new()),
+        _ => Err(invalid_vault_response()),
+    }
+}
+
+async fn find_app_with_name(vault: &UserVault<'_>, name: &str) -> Result<Option<String>, ApiError> {
+    for path in list_app_ids(vault).await? {
+        let custom_metadata = read_custom_metadata(vault, &path).await?;
+        let mut app_name = path.as_str();
+        if let Some(custom_name) = custom_metadata
+            .get("vaultemort_name")
+            .and_then(Value::as_str)
             && !custom_name.is_empty()
         {
             app_name = custom_name;
         }
 
         if app_name == name {
-            return Ok(Some(path.to_owned()));
+            return Ok(Some(path));
         }
     }
 
     Ok(None)
 }
 
-fn belongs_to_app(token: &Value, app: &str) -> bool {
-    token["meta"]["vaultemort_app"] == app
-        && token["policies"] == json!([format!("vaultemort-app-{app}")])
+fn belongs_to_app(token: &Value, app: &str) -> Result<bool, ApiError> {
+    let Some(policies) = read_policies(token) else {
+        return Err(invalid_vault_response());
+    };
+
+    let token_app = match token.get("meta") {
+        Some(Value::Object(meta)) => meta.get("vaultemort_app"),
+        Some(Value::Null) => None,
+        _ => return Err(invalid_vault_response()),
+    };
+
+    if token_app.is_some_and(|app| !app.is_string()) {
+        return Err(invalid_vault_response());
+    }
+
+    Ok(token_app == Some(&json!(app)) && policies == &[json!(format!("vaultemort-app-{app}"))])
 }

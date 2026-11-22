@@ -64,14 +64,17 @@ pub(crate) async fn login(
         )
         .await?;
 
-    let is_root = response["auth"]["policies"]
-        .as_array()
-        .is_some_and(|policies| policies.contains(&json!("root")));
+    let (Some(token), Some(policies)) = (
+        response["auth"]["client_token"].as_str(),
+        read_policies(&response["auth"]),
+    ) else {
+        return Err(invalid_vault_response());
+    };
 
-    if is_root {
+    if policies.contains(&json!("root")) {
         let root_vault = UserVault {
             state: &state,
-            token: response["auth"]["client_token"].as_str(),
+            token: Some(token),
         };
         root_vault
             .request(Method::POST, "auth/token/revoke-self", None)
@@ -95,11 +98,11 @@ pub(crate) async fn session(
         .request(Method::GET, "auth/token/lookup-self", None)
         .await?;
 
-    let is_root = session["data"]["policies"]
-        .as_array()
-        .is_some_and(|policies| policies.contains(&json!("root")));
+    let Some(policies) = read_policies(&session["data"]) else {
+        return Err(invalid_vault_response());
+    };
 
-    if is_root {
+    if policies.contains(&json!("root")) {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
             "Use a dashboard administrator token, not root.",
@@ -107,6 +110,12 @@ pub(crate) async fn session(
     }
 
     Ok(Json(session))
+}
+
+pub(crate) fn read_policies(token: &Value) -> Option<&Vec<Value>> {
+    token["policies"]
+        .as_array()
+        .filter(|policies| policies.iter().all(Value::is_string))
 }
 
 pub(crate) async fn token_usage(
@@ -138,7 +147,6 @@ fn resolve_vault_action(method: &Method, uri: &Uri) -> Option<(Method, String, b
     let valid_name = is_valid_name(name);
     let (upstream_method, path, requires_token) = match (method, action, name) {
         (&Method::GET, "status", "") => (Method::GET, "/v1/sys/seal-status".into(), false),
-        (&Method::GET, "apps", "") => (Method::GET, "/v1/apps/metadata?list=true".into(), true),
         (&Method::GET, "secrets", _) if valid_name => {
             (Method::GET, format!("/v1/apps/data/{name}"), true)
         }
@@ -208,22 +216,31 @@ impl<'a> UserVault<'a> {
             return Err(unavailable());
         }
 
-        let body: Value = response.json().await.unwrap_or_default();
+        let body = response.bytes().await.map_err(|_| unavailable())?;
 
-        if !status.is_success() {
-            let errors = body["errors"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-                .map(str::to_owned)
-                .collect();
+        if status.is_success() {
+            if body.is_empty() {
+                return Ok(Value::Null);
+            }
 
-            return Err(ApiError { status, errors });
+            return serde_json::from_slice(&body).map_err(|_| invalid_vault_response());
         }
 
-        Ok(body)
+        let body: Value = serde_json::from_slice(&body).unwrap_or_default();
+        let errors = body["errors"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect();
+
+        Err(ApiError { status, errors })
     }
+}
+
+pub(crate) fn invalid_vault_response() -> ApiError {
+    ApiError::new(StatusCode::BAD_GATEWAY, "Invalid response from Vault")
 }
 
 fn reject_namespaces(headers: &HeaderMap) -> Result<(), ApiError> {

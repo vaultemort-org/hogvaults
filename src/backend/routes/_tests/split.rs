@@ -19,7 +19,7 @@ async fn ui_calls_only_fixed_vault_actions() {
     let upstream =
         app_state_with_fake_vault(Router::new().fallback(move |request: Request| async move {
             calls.fetch_add(1, Ordering::Relaxed);
-            assert_eq!(request.uri(), "/v1/apps/metadata?list=true");
+            assert_eq!(request.uri(), "/v1/apps/metadata/example");
             assert_eq!(request.headers()["x-vault-token"], "example-token");
             assert!(!request.headers().contains_key("cookie"));
             "from Vault"
@@ -53,11 +53,15 @@ async fn ui_calls_only_fixed_vault_actions() {
         StatusCode::NOT_FOUND
     );
     assert_eq!(
-        request("/api/vault/apps").send().await.unwrap().status(),
+        request("/api/vault/metadata/example")
+            .send()
+            .await
+            .unwrap()
+            .status(),
         StatusCode::UNAUTHORIZED
     );
     assert_eq!(
-        request("/api/vault/apps?list=false")
+        request("/api/vault/metadata/example?list=false")
             .send()
             .await
             .unwrap()
@@ -73,7 +77,7 @@ async fn ui_calls_only_fixed_vault_actions() {
         StatusCode::BAD_REQUEST
     );
     assert_eq!(
-        request("/api/vault/apps")
+        request("/api/vault/metadata/example")
             .header("X-Vault-Namespace", "test")
             .send()
             .await
@@ -104,7 +108,7 @@ async fn ui_calls_only_fixed_vault_actions() {
 
     assert_eq!(upstream_calls.load(Ordering::Relaxed), 0);
 
-    let response = request("/api/vault/apps")
+    let response = request("/api/vault/metadata/example")
         .header("X-Vault-Token", "example-token")
         .header("Cookie", "session=ignored")
         .send()

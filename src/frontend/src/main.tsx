@@ -497,6 +497,7 @@ function Vaultemort() {
             <label>Password<input type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} /></label>
             <button className="primary" disabled={busy}>{busy ? "Signing in…" : "Open your vault"}</button>
           </form>
+          <p className="hint">For security, your session is not saved. Reloading this page signs you out.</p>
         </main>
       ) : (
         <main id="main" className="workspace">

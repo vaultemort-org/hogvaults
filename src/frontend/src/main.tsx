@@ -314,11 +314,12 @@ function Vaultemort() {
   }
 
   function openApp(selectedApp: string) {
-    if (dirty && !window.confirm("Discard unsaved edits?")) return;
+    if (dirty && !window.confirm("Discard unsaved edits?")) return false;
     setApp(selectedApp);
     setFields([]);
     setSavedFields([]);
     setEditorReady(false);
+    return true;
   }
 
   async function createApp(event: FormEvent) {
@@ -463,9 +464,15 @@ function Vaultemort() {
     <div className="shell">
       <a className="skip-link" href="#main">Skip to content</a>
       <header className="topbar">
-        <span className="brand">
+        <a className="brand" href="/" onClick={(event) => {
+          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          if (!openApp("")) return;
+          window.history.pushState(null, "", "/");
+          setShowGuide(false);
+        }}>
           <img src="/vaultemort-logo.png" alt="Vaultemort" width={216} height={48} />
-        </span>
+        </a>
         <nav aria-label="Account">
           {session && <a href="#/" aria-current={!showGuide ? "page" : undefined} onClick={() => openApp("")}>Apps</a>}
           {session && <a href="#/usage" aria-current={showGuide ? "page" : undefined}>Usage</a>}

@@ -468,7 +468,7 @@ function Vaultemort() {
         </span>
         <nav aria-label="Account">
           {session && <a href="#/" aria-current={!showGuide ? "page" : undefined} onClick={() => openApp("")}>Apps</a>}
-          <a href="#/usage" aria-current={showGuide ? "page" : undefined}>Usage</a>
+          {session && <a href="#/usage" aria-current={showGuide ? "page" : undefined}>Usage</a>}
           <button
             className="theme-toggle"
             aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
@@ -487,7 +487,7 @@ function Vaultemort() {
       </header>
       {!modal && notifications}
 
-      {showGuide ? (
+      {session && showGuide ? (
         <Usage app={app} apps={apps} names={appNames} />
       ) : !session ? (
         <main id="main" className="login">

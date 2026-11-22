@@ -1,4 +1,3 @@
-export type SecretValues = Record<string, string>;
 export type SecretField = { name: string; value: string };
 
 export class VaultError extends Error {
@@ -40,25 +39,6 @@ export async function jsonRequest(url: string, token: string, options: RequestIn
   return payload;
 }
 
-export function validatePathSegment(value: string) {
-  if (!/^[a-z0-9][a-z0-9_-]{0,62}$/.test(value)) {
-    throw new Error("Use 1–63 lowercase letters, numbers, hyphens, or underscores.");
-  }
-  return value;
-}
-
-export function fieldsToValues(fields: SecretField[]): SecretValues {
-  const values: SecretValues = Object.create(null);
-  for (const field of fields) {
-    if (!field.name.trim()) throw new Error("Every secret needs a name.");
-    if (Object.hasOwn(values, field.name)) {
-      throw new Error(`Duplicate secret name: ${field.name}`);
-    }
-    values[field.name] = field.value;
-  }
-  return values;
-}
-
 export function parseSecretJson(text: string): SecretField[] {
   const parsed: unknown = JSON.parse(text);
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
@@ -71,18 +51,4 @@ export function parseSecretJson(text: string): SecretField[] {
     }
     return { name, value };
   });
-}
-
-export function applicationPolicy(app: string) {
-  validatePathSegment(app);
-  return `path "apps/data/${app}" {
-  capabilities = ["read"]
-}
-path "auth/token/lookup-self" {
-  capabilities = ["read"]
-}
-path "auth/token/renew-self" {
-  capabilities = ["update"]
-}
-`;
 }

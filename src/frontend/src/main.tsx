@@ -513,7 +513,7 @@ function Vaultemort() {
                   <span>{appNames[name] || name}</span><span aria-hidden="true">→</span>
                 </button>
               ))}
-              {apps.length === 0 && <div className="empty"><h2>No apps yet.</h2><p className="muted">Create an app to start adding secrets.</p></div>}
+              {apps.length === 0 && <div className="empty"><h2>No apps yet.</h2><p className="muted"><button className="text-link" onClick={() => setModal("app")}>Create an app</button> to start adding secrets.</p></div>}
               {apps.length > 0 && visibleApps.length === 0 && <p className="muted">No apps match your search.</p>}
             </div>
           </> : <>

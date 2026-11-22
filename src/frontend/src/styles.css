@@ -113,6 +113,7 @@ button {
 }
 button:hover:not(:disabled) { background: var(--inset); border-color: var(--strong-border); }
 button:disabled, fieldset:disabled button { opacity: .45; cursor: not-allowed; }
+button.text-link { min-height: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 3px; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 label { display: grid; gap: 8px; font-weight: 500; }
 form { display: grid; gap: 20px; }

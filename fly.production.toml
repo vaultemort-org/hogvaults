@@ -21,6 +21,7 @@ kill_timeout = '30s'
   VAULTEMORT_APP_VALUT_ADDR = 'http://state.process.vaultemort.internal:8003'
   VAULTEMORT_APP_VAULT_AUDIT_ADDR = 'http://state.process.vaultemort.internal:8002'
   PERSISTENT_VOLUME_PATH = '/mnt/persistent_volume'
+  MACHINE_ALERT_SLACK_WEBHOOK = '' # Slack incoming webhook URL
 
 [mounts]
   processes = ['state']

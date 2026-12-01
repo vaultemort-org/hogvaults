@@ -35,7 +35,7 @@ WORKDIR /usr/app
 ENV FRONTEND_DIRECTORY=/usr/app/public
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends awscli bash ca-certificates curl jq runit \
+ && apt-get install -y --no-install-recommends awscli bash bind9-dnsutils ca-certificates curl jq runit serf \
  && rm -rf /var/lib/apt/lists/*
 
 RUN useradd --system --user-group --no-create-home --shell /usr/sbin/nologin caddy

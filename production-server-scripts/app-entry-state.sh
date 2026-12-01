@@ -11,5 +11,6 @@ setup_storage
 . ./bootstrap-steps/start-vault-proxy.sh
 . ./bootstrap-steps/rotate-vault-audits.sh
 . ./bootstrap-steps/schedule-vault-backups.sh
+. ./bootstrap-steps/machine-health-check-alerting/machine-health-check-alerting.sh
 wait -n
 exit 1

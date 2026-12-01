@@ -8,6 +8,11 @@ start_service() {
     shift
   fi
 
+  if [[ "$1" == --vip ]]; then
+    exec_prefix='exec choom -n -1000 -- '
+    shift
+  fi
+
   local directory="$SERVICES_PATH/$1"
   mkdir -p "$directory"
   printf '#!/bin/sh\nset -eu\ncd /usr/app\n%s%s\n' "$exec_prefix" "$2" > "$directory/run"

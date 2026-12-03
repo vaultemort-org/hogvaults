@@ -7,7 +7,7 @@ const japanese: Record<string, string> = {
   "Apps": "アプリ",
   "Usage": "使い方",
   "Sign out": "ログアウト",
-  "Sign in to Vaultemort.": "Vaultemort にログイン",
+  "Sign in to Hogvaults.": "Hogvaults にログイン",
   "Username": "ユーザー名",
   "Password": "パスワード",
   "Signing in…": "ログイン中…",
@@ -98,7 +98,7 @@ const japanese: Record<string, string> = {
   "denied": "拒否",
   "error": "エラー",
   "Made with <3 by": "愛をこめて制作：",
-  "© 2026–now Vaultemort™": "© 2026–現在 Vaultemort™",
+  "© 2026–now Hogvaults™": "© 2026–現在 Hogvaults™",
   "Discard unsaved edits and sign out?": "未保存の変更を破棄してログアウトしますか？",
   "Signed out locally. Vault could not confirm token revocation.": "この画面からログアウトしましたが、Vault でトークンが無効化されたか確認できませんでした。",
   "Discard unsaved edits?": "未保存の変更を破棄しますか？",
@@ -118,7 +118,7 @@ const japanese: Record<string, string> = {
   "Copy {name}": "{name} をコピー",
   "App": "アプリ",
   "Create an app token in the app’s Tokens section and set its value as": "アプリの「トークン」でトークンを作成し、その値を",
-  ". Set your Vaultemort address below, then map your secrets and start the app:": "に設定してください。以下の Vaultemort のアドレスを確認し、シークレットを指定してアプリを起動します：",
+  ". Set your Hogvaults address below, then map your secrets and start the app:": "に設定してください。以下の Hogvaults のアドレスを確認し、シークレットを指定してアプリを起動します：",
 };
 
 const LanguageContext = createContext<{
@@ -129,7 +129,7 @@ const LanguageContext = createContext<{
 
 export function LanguageProvider({ children }: { children: ReactNode }) {
   const [language, setLanguage] = useState<Language>(() => {
-    const saved = localStorage.getItem("vaultemort-language");
+    const saved = localStorage.getItem("hogvaults-language");
     if (saved === "en" || saved === "ja") return saved;
     if (navigator.language.startsWith("ja")) return "ja";
     return "en";
@@ -137,7 +137,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     document.documentElement.lang = language;
-    localStorage.setItem("vaultemort-language", language);
+    localStorage.setItem("hogvaults-language", language);
   }, [language]);
 
   function t(message: string, values: Record<string, string | number> = {}) {

@@ -1,5 +1,5 @@
 # test build locally:
-# docker build --progress plain -t vaultemort:local -f fly.Dockerfile .
+# docker build --progress plain -t hogvaults:local -f fly.Dockerfile .
 
 #
 # Throw-away frontend build stage
@@ -25,7 +25,7 @@ COPY src/backend-audits ./src/backend-audits
 RUN cargo test --locked \
  && cargo build --release --locked \
  && mkdir -p dist \
- && cp target/release/vaultemort target/release/backend-audits dist/
+ && cp target/release/hogvaults target/release/backend-audits dist/
 
 
 #
@@ -42,7 +42,7 @@ RUN useradd --system --user-group --no-create-home --shell /usr/sbin/nologin cad
 
 COPY --from=hashicorp/vault:1.21.4 /bin/vault /usr/local/bin/vault
 COPY --from=caddy:2.11-alpine /usr/bin/caddy /usr/local/bin/caddy
-COPY --from=builder-backend /usr/app/dist/vaultemort /usr/local/bin/vaultemort
+COPY --from=builder-backend /usr/app/dist/hogvaults /usr/local/bin/hogvaults
 COPY --from=builder-backend /usr/app/dist/backend-audits /usr/local/bin/backend-audits
 COPY --from=builder-frontend /usr/app/dist ./public
 COPY production-server-scripts ./production-server-scripts

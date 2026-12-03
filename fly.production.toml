@@ -1,4 +1,4 @@
-app = 'vaultemort'
+app = 'hogvaults'
 primary_region = 'nrt'
 kill_signal = 'SIGTERM'
 kill_timeout = '30s'
@@ -18,8 +18,8 @@ kill_timeout = '30s'
   memory = '256mb'
 
 [env]
-  VAULTEMORT_APP_VALUT_ADDR = 'http://state.process.vaultemort.internal:8003'
-  VAULTEMORT_APP_VAULT_AUDIT_ADDR = 'http://state.process.vaultemort.internal:8002'
+  HOGVAULTS_APP_VAULT_ADDR = 'http://state.process.hogvaults.internal:8003'
+  HOGVAULTS_APP_VAULT_AUDIT_ADDR = 'http://state.process.hogvaults.internal:8002'
   PERSISTENT_VOLUME_PATH = '/mnt/persistent_volume'
   MACHINE_ALERT_SLACK_WEBHOOK = '' # Slack incoming webhook URL
 
@@ -29,7 +29,7 @@ kill_timeout = '30s'
   destination = '/mnt/persistent_volume'
 
 # app:
-# 1337 - Vaultemort UI and backend, public HTTPS (internal: 8000)
+# 1337 - Hogvaults UI and backend, public HTTPS (internal: 8000)
 #
 # state:
 # 8443 - Caddy limited Vault API, public HTTPS (internal: 8000)

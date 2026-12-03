@@ -68,8 +68,8 @@ services:
 
     command: ./production-server-scripts/app-entry.sh
     environment:
-      VAULTEMORT_APP_VALUT_ADDR: http://vault:8003
-      VAULTEMORT_APP_VAULT_AUDIT_ADDR: http://vault:8002
+      HOGVAULTS_APP_VAULT_ADDR: http://vault:8003
+      HOGVAULTS_APP_VAULT_AUDIT_ADDR: http://vault:8002
 
     ports:
       - '127.0.0.1:1337:8000'

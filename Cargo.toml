@@ -1,14 +1,14 @@
 [package]
-name = "vaultemort"
+name = "hogvaults"
 version = "1.0.0"
 edition = "2024"
-default-run = "vaultemort"
+default-run = "hogvaults"
 
 [lib]
 path = "src/backend/lib.rs"
 
 [[bin]]
-name = "vaultemort"
+name = "hogvaults"
 path = "src/backend/main.rs"
 
 [[bin]]

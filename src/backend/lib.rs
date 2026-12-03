@@ -32,8 +32,8 @@ pub fn create_ui_app() -> reqwest::Result<axum::Router> {
     let frontend_directory =
         env::var("FRONTEND_DIRECTORY").unwrap_or_else(|_| "src/frontend/dist".into());
     let vault_address =
-        env::var("VAULTEMORT_APP_VALUT_ADDR").unwrap_or_else(|_| "http://127.0.0.1:8003".into());
-    let vault_audit_address = env::var("VAULTEMORT_APP_VAULT_AUDIT_ADDR")
+        env::var("HOGVAULTS_APP_VAULT_ADDR").unwrap_or_else(|_| "http://127.0.0.1:8003".into());
+    let vault_audit_address = env::var("HOGVAULTS_APP_VAULT_AUDIT_ADDR")
         .unwrap_or_else(|_| "http://127.0.0.1:8002".into());
 
     let state = UiState {

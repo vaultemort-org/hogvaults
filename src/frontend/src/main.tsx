@@ -69,10 +69,10 @@ function Modal({ title, onClose, children, busy }: {
   );
 }
 
-function Vaultemort() {
+function Hogvaults() {
   const { language, setLanguage, t } = useTranslation();
   const [theme, setTheme] = useState<"light" | "dark">(() => {
-    const savedTheme = localStorage.getItem("vaultemort-theme");
+    const savedTheme = localStorage.getItem("hogvaults-theme");
     if (savedTheme === "light" || savedTheme === "dark") return savedTheme;
     if (window.matchMedia("(prefers-color-scheme: dark)").matches) return "dark";
     return "light";
@@ -115,7 +115,7 @@ function Vaultemort() {
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    localStorage.setItem("vaultemort-theme", theme);
+    localStorage.setItem("hogvaults-theme", theme);
   }, [theme]);
 
   useEffect(() => {
@@ -134,7 +134,7 @@ function Vaultemort() {
   }, [notice]);
 
   useEffect(() => {
-    document.cookie = "vaultemort_session=; Path=/; Max-Age=0; SameSite=Strict";
+    document.cookie = "hogvaults_session=; Path=/; Max-Age=0; SameSite=Strict";
   }, []);
 
   useEffect(() => {
@@ -194,7 +194,7 @@ function Vaultemort() {
       const batch = paths.slice(offset, offset + VAULT_LOOKUP_BATCH_SIZE);
       const batchPairs = await Promise.all(batch.map(async (path) => {
         const metadata = await vaultRequest(`metadata/${path}`, token);
-        const customName = metadata.data.custom_metadata?.vaultemort_name;
+        const customName = metadata.data.custom_metadata?.hogvaults_name;
         let name = path;
         if (typeof customName === "string" && customName) name = customName;
         return [path, name] as [string, string];
@@ -466,7 +466,7 @@ function Vaultemort() {
           window.history.pushState(null, "", "/");
           setShowGuide(false);
         }}>
-          <img src="/vaultemort-logo.png" alt="Vaultemort" width={216} height={48} />
+          <img src="/hogvaults-logo.png" alt="Hogvaults" width={216} height={48} />
         </a>
         <nav aria-label={t("Account")}>
           {session && <a href="#/" aria-current={!showGuide ? "page" : undefined} onClick={() => openApp("")}>{t("Apps")}</a>}
@@ -497,7 +497,7 @@ function Vaultemort() {
         <Usage app={app} apps={apps} names={appNames} />
       ) : !session ? (
         <main id="main" className="login">
-          <h1>{t("Sign in to Vaultemort.")}</h1>
+          <h1>{t("Sign in to Hogvaults.")}</h1>
           {sealStatus && <p className="muted" role="status">{t(sealStatus)}</p>}
           <form onSubmit={login}>
             <label>{t("Username")}<input autoComplete="username" required value={username} onChange={(event) => setUsername(event.target.value)} /></label>
@@ -676,10 +676,10 @@ function Vaultemort() {
       </Modal>}
       <footer>
         <span>{t("Made with <3 by")} <a href="https://infinition.jp/">Infinition</a></span>
-        <span>{t("© 2026–now Vaultemort™")}</span>
+        <span>{t("© 2026–now Hogvaults™")}</span>
       </footer>
     </div>
   );
 }
 
-createRoot(document.getElementById("root")!).render(<LanguageProvider><Vaultemort /></LanguageProvider>);
+createRoot(document.getElementById("root")!).render(<LanguageProvider><Hogvaults /></LanguageProvider>);

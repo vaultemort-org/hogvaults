@@ -13,7 +13,7 @@ async function main() {
   // 6. Configure Vault backups
   // 7. Publish readiness
   // 8. Save token and redeploy Vault
-  const bitwardenItem = process.argv[2] ?? "[vault keys] vaultemort";
+  const bitwardenItem = process.argv[2] ?? "[vault keys] hogvaults";
 
   // ==================== 1. Initialize and unseal Vault ====================
   console.log("[1/8] Initialize and unseal Vault");
@@ -44,7 +44,7 @@ async function main() {
     throw new Error(`Add a hidden root-token field to Bitwarden item '${bitwardenItem}'.`);
   }
 
-  const adminPassword = await ask("Password for vaultemort-admin: ", { hidden: true });
+  const adminPassword = await ask("Password for hogvaults-admin: ", { hidden: true });
   if (!adminPassword) {
     throw new Error("A password is required.");
   }
@@ -105,7 +105,7 @@ path "apps/metadata/*" {
   capabilities = ["create", "read", "update", "list", "delete"]
 }
 
-path "sys/policies/acl/vaultemort-*" {
+path "sys/policies/acl/hogvaults-*" {
   capabilities = ["create", "read", "update"]
 }
 
@@ -129,11 +129,11 @@ path "sys/audit-hash/file" {
   capabilities = ["update"]
 }
 `;
-  callVault("PUT", "sys/policies/acl/vaultemort-admin", { token: setupToken, body: { policy: adminPolicy } });
+  callVault("PUT", "sys/policies/acl/hogvaults-admin", { token: setupToken, body: { policy: adminPolicy } });
 
-  callVault("POST", "auth/userpass/users/vaultemort-admin", {
+  callVault("POST", "auth/userpass/users/hogvaults-admin", {
     token: setupToken,
-    body: { password: adminPassword, policies: "vaultemort-admin", token_ttl: "1h", token_max_ttl: "8h" },
+    body: { password: adminPassword, policies: "hogvaults-admin", token_ttl: "1h", token_max_ttl: "8h" },
   });
 
   // ==================== 6. Configure Vault backups ====================
@@ -146,13 +146,13 @@ path "auth/token/renew-self" {
   capabilities = ["update"]
 }
 `;
-  callVault("PUT", "sys/policies/acl/vaultemort-backup", { token: setupToken, body: { policy: backupPolicy } });
+  callVault("PUT", "sys/policies/acl/hogvaults-backup", { token: setupToken, body: { policy: backupPolicy } });
 
   const backupTokenResponse = callVault("POST", "auth/token/create", {
     token: setupToken,
     body: {
       display_name: "vault-backup",
-      policies: ["vaultemort-backup"],
+      policies: ["hogvaults-backup"],
       no_default_policy: true,
       no_parent: true,
       period: "720h",
@@ -204,7 +204,7 @@ path "auth/token/renew-self" {
 
   console.log("Unsealing Vault again with the shares from Bitwarden.");
   unsealVault(bitwardenItem);
-  console.log("Vaultemort is configured. Sign in with your Vault username and password.");
+  console.log("Hogvaults is configured. Sign in with your Vault username and password.");
 }
 
 await main();

@@ -867,7 +867,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "vaultemort"
+name = "hogvaults"
 version = "1.0.0"
 dependencies = [
  "axum",

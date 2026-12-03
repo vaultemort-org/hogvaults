@@ -77,7 +77,7 @@ async fn look_up_session(state: UiState) -> Result<Json<Value>, StatusCode> {
 
 #[tokio::test]
 async fn signs_in_dashboard_administrators() {
-    let (state, revoked_tokens) = fake_vault(&["default", "vaultemort-admin"]).await;
+    let (state, revoked_tokens) = fake_vault(&["default", "hogvaults-admin"]).await;
 
     let Json(response) = sign_in(state).await.unwrap();
 
@@ -97,7 +97,7 @@ async fn rejects_and_revokes_root_tokens_issued_by_userpass() {
 
 #[tokio::test]
 async fn accepts_administrator_sessions() {
-    let (state, _) = fake_vault(&["vaultemort-admin"]).await;
+    let (state, _) = fake_vault(&["hogvaults-admin"]).await;
 
     assert!(look_up_session(state).await.is_ok());
 }

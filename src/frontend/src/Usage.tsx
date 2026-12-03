@@ -70,21 +70,21 @@ export function Usage({ app, apps, names }: {
       <a className="back" href="#/">{t("← Back to apps")}</a>
       <div>
         <h1>{t("Usage")}</h1>
-        <p className="muted guide-intro">{t("Create an app token in the app’s Tokens section and set its value as")} <code>VAULT_TOKEN</code>{t(". Set your Vaultemort address below, then map your secrets and start the app:")}</p>
+        <p className="muted guide-intro">{t("Create an app token in the app’s Tokens section and set its value as")} <code>VAULT_TOKEN</code>{t(". Set your Hogvaults address below, then map your secrets and start the app:")}</p>
       </div>
       {apps.length > 0 && <label className="guide-app">{t("App")}
         <select value={appPath} onChange={(event) => setChosenApp(event.target.value)}>
           {apps.map((path) => <option key={path} value={path}>{names[path] || path}</option>)}
         </select>
       </label>}
-      <CodeExample title="Vault Agent">{`mkdir -p /run/vaultemort-demo
-printf '%s' "$VAULT_TOKEN" > /run/vaultemort-demo/token
+      <CodeExample title="Vault Agent">{`mkdir -p /run/hogvaults-demo
+printf '%s' "$VAULT_TOKEN" > /run/hogvaults-demo/token
 
-cat > /run/vaultemort-demo/agent.hcl <<'EOF'
+cat > /run/hogvaults-demo/agent.hcl <<'EOF'
 auto_auth {
   method "token_file" {
     config = {
-      token_file_path = "/run/vaultemort-demo/token"
+      token_file_path = "/run/hogvaults-demo/token"
     }
   }
 }
@@ -105,7 +105,7 @@ exec {
 }
 EOF
 
-vault agent -address="${vaultAddress}" -config=/run/vaultemort-demo/agent.hcl`}</CodeExample>
+vault agent -address="${vaultAddress}" -config=/run/hogvaults-demo/agent.hcl`}</CodeExample>
       <CodeExample title="Vault CLI + jq">{`SECRETS=$(vault kv get -address="${vaultAddress}" -format=json -mount=apps "${appPath}")
 API_KEY=$(printf '%s' "$SECRETS" | jq -er '.data.data.API_KEY | strings')
 DATABASE_URL=$(printf '%s' "$SECRETS" | jq -er '.data.data.DATABASE_URL | strings')

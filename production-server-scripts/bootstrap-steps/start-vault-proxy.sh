@@ -92,7 +92,7 @@ caddy run --adapter caddyfile --config - <<'EOF'
 		method GET
 		expression {http.request.uri} == '/ready'
 	}
-	@ui_vault expression {http.request.uri}.matches('^/v1/(sys/seal-status|apps/metadata[?]list=true|apps/(data|metadata)/[A-Za-z0-9][A-Za-z0-9_.@-]*|auth/token/(lookup-self|revoke-self|create|lookup-accessor|revoke-accessor|accessors[?]list=true)|auth/userpass/login/[A-Za-z0-9][A-Za-z0-9_.@-]*|sys/policies/acl/vaultemort-app-[A-Za-z0-9][A-Za-z0-9_.@-]*)$')
+	@ui_vault expression {http.request.uri}.matches('^/v1/(sys/seal-status|apps/metadata[?]list=true|apps/(data|metadata)/[A-Za-z0-9][A-Za-z0-9_.@-]*|auth/token/(lookup-self|revoke-self|create|lookup-accessor|revoke-accessor|accessors[?]list=true)|auth/userpass/login/[A-Za-z0-9][A-Za-z0-9_.@-]*|sys/policies/acl/hogvaults-app-[A-Za-z0-9][A-Za-z0-9_.@-]*)$')
 
 	route {
 		handle @health {

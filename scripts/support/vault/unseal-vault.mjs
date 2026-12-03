@@ -1,6 +1,6 @@
 import { callVault, run } from "./vault-machine.mjs";
 
-export function main(bitwardenItem = process.argv[2] ?? "[vault keys] vaultemort") {
+export function main(bitwardenItem = process.argv[2] ?? "[vault keys] hogvaults") {
   // Algorithm:
   // 1. Check Vault seal status
   // 2. Sync Bitwarden

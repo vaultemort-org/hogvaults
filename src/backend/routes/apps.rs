@@ -55,7 +55,7 @@ pub(crate) async fn create_app(
         .request(
             Method::POST,
             &format!("apps/metadata/{id}"),
-            Some(json!({ "custom_metadata": { "vaultemort_name": name } })),
+            Some(json!({ "custom_metadata": { "hogvaults_name": name } })),
         )
         .await?;
 
@@ -86,7 +86,7 @@ pub(crate) async fn rename_app(
     }
 
     let mut custom_metadata = read_custom_metadata(&vault, &app).await?;
-    custom_metadata.insert("vaultemort_name".into(), json!(name));
+    custom_metadata.insert("hogvaults_name".into(), json!(name));
 
     vault
         .request(
@@ -193,13 +193,13 @@ pub(crate) async fn create_token(
         ));
     }
 
-    let policy_name = format!("vaultemort-app-{app}");
+    let policy_name = format!("hogvaults-app-{app}");
     let mut options = json!({
         "display_name": display_name,
         "policies": [policy_name],
         "no_default_policy": true,
         "no_parent": true,
-        "meta": { "vaultemort_app": app },
+        "meta": { "hogvaults_app": app },
     });
 
     match request.expiry.as_str() {
@@ -272,7 +272,7 @@ pub(crate) async fn delete_app(
     vault
         .request(
             Method::PUT,
-            &format!("sys/policies/acl/vaultemort-app-{app}"),
+            &format!("sys/policies/acl/hogvaults-app-{app}"),
             Some(json!({ "policy": deny_policy })),
         )
         .await?;
@@ -475,7 +475,7 @@ async fn find_app_with_name(vault: &UserVault<'_>, name: &str) -> Result<Option<
         let custom_metadata = read_custom_metadata(vault, &path).await?;
         let mut app_name = path.as_str();
         if let Some(custom_name) = custom_metadata
-            .get("vaultemort_name")
+            .get("hogvaults_name")
             .and_then(Value::as_str)
             && !custom_name.is_empty()
         {
@@ -496,7 +496,7 @@ fn belongs_to_app(token: &Value, app: &str) -> Result<bool, ApiError> {
     };
 
     let token_app = match token.get("meta") {
-        Some(Value::Object(meta)) => meta.get("vaultemort_app"),
+        Some(Value::Object(meta)) => meta.get("hogvaults_app"),
         Some(Value::Null) => None,
         _ => return Err(invalid_vault_response()),
     };
@@ -505,5 +505,5 @@ fn belongs_to_app(token: &Value, app: &str) -> Result<bool, ApiError> {
         return Err(invalid_vault_response());
     }
 
-    Ok(token_app == Some(&json!(app)) && policies == &[json!(format!("vaultemort-app-{app}"))])
+    Ok(token_app == Some(&json!(app)) && policies == &[json!(format!("hogvaults-app-{app}"))])
 }

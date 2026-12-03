@@ -31,7 +31,7 @@ pub(crate) fn temporary_file_path() -> PathBuf {
     static NEXT_ID: AtomicUsize = AtomicUsize::new(0);
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
 
-    std::env::temp_dir().join(format!("vaultemort-test-{}-{id}", std::process::id()))
+    std::env::temp_dir().join(format!("hogvaults-test-{}-{id}", std::process::id()))
 }
 
 // support

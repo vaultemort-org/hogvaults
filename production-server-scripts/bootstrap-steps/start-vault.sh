@@ -1,7 +1,7 @@
 export VAULT_API_ADDR="http://127.0.0.1:8200"
 export VAULT_CLUSTER_ADDR="http://127.0.0.1:8201"
 
-cat > /tmp/vaultemort-vault.hcl <<EOF
+cat > /tmp/hogvaults-vault.hcl <<EOF
 ui = true
 disable_mlock = true
 
@@ -13,8 +13,8 @@ listener "tcp" {
 
 storage "raft" {
   path = "$storage/raft"
-  node_id = "vaultemort"
+  node_id = "hogvaults"
 }
 EOF
 
-start_service vault "vault server -config=/tmp/vaultemort-vault.hcl"
+start_service vault "vault server -config=/tmp/hogvaults-vault.hcl"

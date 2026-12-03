@@ -1,1 +1,1 @@
-start_service ui 'vaultemort'
+start_service ui 'hogvaults'

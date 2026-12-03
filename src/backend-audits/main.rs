@@ -1,6 +1,6 @@
 use std::env;
 
-use vaultemort::{audit_app, shutdown_signal};
+use hogvaults::{audit_app, shutdown_signal};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {

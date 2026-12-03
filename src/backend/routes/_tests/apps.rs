@@ -98,7 +98,7 @@ async fn creates_fixed_lifetime_app_tokens_with_the_user_token() {
     assert_eq!(
         called_paths(&calls),
         [
-            "PUT /v1/sys/policies/acl/vaultemort-app-app1",
+            "PUT /v1/sys/policies/acl/hogvaults-app-app1",
             "POST /v1/auth/token/create"
         ]
     );
@@ -113,10 +113,10 @@ async fn creates_fixed_lifetime_app_tokens_with_the_user_token() {
         calls[1].1,
         json!({
             "display_name": "Production",
-            "policies": ["vaultemort-app-app1"],
+            "policies": ["hogvaults-app-app1"],
             "no_default_policy": true,
             "no_parent": true,
-            "meta": { "vaultemort_app": "app1" },
+            "meta": { "hogvaults_app": "app1" },
             "ttl": "168h",
             "explicit_max_ttl": "168h",
             "renewable": false,
@@ -173,16 +173,14 @@ async fn rejects_mixed_case_app_ids_before_writing_policies() {
 fn app_tokens(call: &str, body: &Value) -> (StatusCode, Value) {
     let app_token = json!({ "data": {
         "accessor": body["accessor"],
-        "meta": { "vaultemort_app": "app1" },
-        "policies": ["vaultemort-app-app1"],
+        "meta": { "hogvaults_app": "app1" },
+        "policies": ["hogvaults-app-app1"],
         "creation_time": 1,
     } });
     let accessor = body["accessor"].as_str().unwrap_or_default();
 
     match (call, accessor) {
-        ("PUT /v1/sys/policies/acl/vaultemort-app-app1", _) => {
-            (StatusCode::NO_CONTENT, Value::Null)
-        }
+        ("PUT /v1/sys/policies/acl/hogvaults-app-app1", _) => (StatusCode::NO_CONTENT, Value::Null),
         ("GET /v1/auth/token/accessors?list=true", _) => (
             StatusCode::OK,
             json!({ "data": { "keys": [
@@ -193,15 +191,15 @@ fn app_tokens(call: &str, body: &Value) -> (StatusCode, Value) {
         ("POST /v1/auth/token/lookup-accessor", "extra-policy") => (
             StatusCode::OK,
             json!({ "data": {
-                "meta": { "vaultemort_app": "app1" },
-                "policies": ["vaultemort-app-app1", "vaultemort-admin"],
+                "meta": { "hogvaults_app": "app1" },
+                "policies": ["hogvaults-app-app1", "hogvaults-admin"],
             } }),
         ),
         ("POST /v1/auth/token/lookup-accessor", "other-app") => (
             StatusCode::OK,
             json!({ "data": {
-                "meta": { "vaultemort_app": "app2" },
-                "policies": ["vaultemort-app-app1"],
+                "meta": { "hogvaults_app": "app2" },
+                "policies": ["hogvaults-app-app1"],
             } }),
         ),
         ("POST /v1/auth/token/lookup-accessor", "unrelated") => (
@@ -234,7 +232,7 @@ async fn deletes_apps_after_denying_access_and_revoking_their_tokens() {
 
     assert_eq!(status.ok(), Some(StatusCode::NO_CONTENT));
     let paths = called_paths(&calls);
-    assert_eq!(paths[0], "PUT /v1/sys/policies/acl/vaultemort-app-app1");
+    assert_eq!(paths[0], "PUT /v1/sys/policies/acl/hogvaults-app-app1");
     assert_eq!(paths.last().unwrap(), "DELETE /v1/apps/metadata/app1");
     assert!(
         calls.lock().unwrap()[0].1["policy"]
@@ -286,7 +284,7 @@ async fn keeps_apps_when_a_token_lookup_is_malformed() {
         json!({ "data": { "policies": ["default"] } }),
         json!({ "data": { "meta": "app1", "policies": ["default"] } }),
         json!({ "data": { "meta": [], "policies": ["default"] } }),
-        json!({ "data": { "meta": { "vaultemort_app": 1 }, "policies": ["default"] } }),
+        json!({ "data": { "meta": { "hogvaults_app": 1 }, "policies": ["default"] } }),
     ];
 
     for lookup in malformed_lookups {
@@ -401,7 +399,7 @@ fn existing_apps(call: &str, _: &Value) -> (StatusCode, Value) {
         ),
         "GET /v1/apps/metadata/website-id" => (
             StatusCode::OK,
-            json!({ "data": { "custom_metadata": { "vaultemort_name": "website", "owner": "ops" } } }),
+            json!({ "data": { "custom_metadata": { "hogvaults_name": "website", "owner": "ops" } } }),
         ),
         "GET /v1/apps/metadata/legacy" => (
             StatusCode::OK,
@@ -433,7 +431,7 @@ async fn creates_apps_with_generated_ids_and_empty_secrets() {
     assert_eq!(writes[1].0, format!("POST /v1/apps/metadata/{id}"));
     assert_eq!(
         writes[1].1,
-        json!({ "custom_metadata": { "vaultemort_name": "shop" } })
+        json!({ "custom_metadata": { "hogvaults_name": "shop" } })
     );
 }
 
@@ -574,7 +572,7 @@ async fn renames_apps_while_keeping_custom_metadata() {
     assert_eq!(call, "POST /v1/apps/metadata/website-id");
     assert_eq!(
         body,
-        &json!({ "custom_metadata": { "vaultemort_name": "shop", "owner": "ops" } })
+        &json!({ "custom_metadata": { "hogvaults_name": "shop", "owner": "ops" } })
     );
 }
 
@@ -607,7 +605,7 @@ async fn renames_apps_without_custom_metadata() {
         calls.last().unwrap(),
         &(
             "POST /v1/apps/metadata/legacy".to_owned(),
-            json!({ "custom_metadata": { "vaultemort_name": "shop" } })
+            json!({ "custom_metadata": { "hogvaults_name": "shop" } })
         )
     );
 }

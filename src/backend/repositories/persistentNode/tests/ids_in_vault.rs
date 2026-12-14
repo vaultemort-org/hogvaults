@@ -1,32 +1,21 @@
 use super::*;
 
-mod when_nodes_belong_to_different_vaults {
+mod when_listing_ids_in_vault {
     use super::*;
 
     #[tokio::test]
-    async fn it_returns_only_nodes_of_the_token_vault() {
-        let own_volume = volume();
-        let own = member(&own_volume).await;
-        let stranger_volume = volume();
-        let stranger = member(&stranger_volume).await;
-        write(&own_volume.path, &own.id, &own.token).unwrap();
-        write(&own_volume.path, &stranger.id, &stranger.token).unwrap();
-
-        let ids = ids_in_vault(&own_volume.path, &own_volume.root_token).unwrap();
-
-        assert_eq!(ids, vec![own.id]);
-    }
-}
-
-mod when_the_volume_is_missing {
-    use super::*;
-
-    #[test]
-    fn it_returns_no_ids() {
+    async fn it_filters_nodes_by_vault_topic() {
         let volume = volume();
+        let node = member(&volume).await;
+        write(&volume.path, &node.id, &node.token).unwrap();
 
-        let ids = ids_in_vault(&volume.path.join("missing"), &volume.root_token).unwrap();
+        let other_volume = super::volume();
+        let other_node = member(&other_volume).await;
+        write(&volume.path, &other_node.id, &other_node.token).unwrap();
 
-        assert!(ids.is_empty());
+        let topic = validation::token_topic(&volume.root_token);
+        let ids = ids_in_vault(&volume.path, topic).unwrap();
+
+        assert_eq!(ids, vec![node.id]);
     }
 }

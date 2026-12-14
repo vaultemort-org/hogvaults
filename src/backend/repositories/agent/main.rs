@@ -48,10 +48,8 @@ pub async fn stop_all(agents: &Agents) {
 pub async fn add_local_persistent_nodes_to_network(
     mut network: NetworkConfig,
     agents: &Agents,
-    token: &str,
+    topic: &str,
 ) -> NetworkConfig {
-    let topic = validation::token_topic(token);
-
     let agents = agents.lock().await;
     for running in agents.values() {
         if running.topic != topic {

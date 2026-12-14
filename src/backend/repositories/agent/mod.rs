@@ -33,10 +33,7 @@ mod tests {
     use super::*;
     use tokio::time;
 
-    use crate::{
-        repositories::{persistent_node, vault},
-        utils::test_support::*,
-    };
+    use crate::{repositories::persistent_node, utils::test_support::*};
 
     mod add_local_persistent_nodes_to_network;
     mod start;

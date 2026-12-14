@@ -1,4 +1,8 @@
-use std::{path::PathBuf, sync::Arc, time::Duration};
+use std::{
+    path::PathBuf,
+    sync::Arc,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 
 use iroh::{EndpointAddr, RelayMode};
 use tempfile::TempDir;
@@ -18,7 +22,7 @@ use vaultemort::{
 
 use crate::{
     repositories::agent::{self, Agents},
-    utils::vaultemort_adapter,
+    utils::{admin_auth::SignedAdminRequest, validation, vaultemort_adapter},
     utils::{api_error::ApiError, app_state::AppState},
 };
 
@@ -179,10 +183,11 @@ pub(crate) async fn stop_agent(agent: TestPeer) {
 }
 
 pub(crate) async fn wait_for_agent_address(agents: &Agents, token: &str) -> EndpointAddr {
+    let topic = validation::token_topic(token);
     time::timeout(Duration::from_secs(5), async {
         loop {
             let mut network =
-                agent::add_local_persistent_nodes_to_network(offline_network(), agents, token)
+                agent::add_local_persistent_nodes_to_network(offline_network(), agents, topic)
                     .await;
             if let Some(address) = network.peers.pop() {
                 return address;
@@ -192,6 +197,32 @@ pub(crate) async fn wait_for_agent_address(agents: &Agents, token: &str) -> Endp
         }
     })
     .await
+    .unwrap()
+}
+
+pub(crate) fn sign_admin_auth(token: &str, action: &str, payload: &str) -> String {
+    let member = identity::parse_token(Some(token)).unwrap();
+    let root = validation::token_root(token).to_owned();
+    let topic = validation::token_topic(token).to_owned();
+    let vault_id = identity::vault_id(&member);
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let message = format!("hogvaults:v1:{action}:{vault_id}:{timestamp}:{payload}");
+    let record = identity::sign_for_member(&member, message.as_bytes());
+
+    serde_json::to_string(&SignedAdminRequest {
+        root,
+        peers: Vec::new(),
+        topic,
+        vault_id,
+        action: action.to_owned(),
+        payload: payload.to_owned(),
+        timestamp,
+        signer: record.signer.to_string(),
+        signature: record.signature,
+    })
     .unwrap()
 }
 

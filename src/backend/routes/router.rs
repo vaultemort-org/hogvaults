@@ -1,12 +1,13 @@
 use super::*;
 
-const TOKEN_HEADER: &str = "x-hogvaults-token";
+const AUTH_HEADER: &str = "x-hogvaults-auth";
 
 pub fn build_router(state: AppState, frontend_directory: String) -> Router {
     Router::new()
-        .route("/api/vault", get(get_vault_usecase))
-        .route("/api/publish", post(publish_changes_usecase))
-        .route("/api/members/generate", post(generate_member_usecase))
+        .route(
+            "/api/nodes",
+            get(list_persistent_nodes_usecase).post(create_persistent_node_usecase),
+        )
         .route("/api/nodes/{id}", delete(delete_persistent_node_usecase))
         .route_layer(DefaultBodyLimit::max(2 * 1024 * 1024))
         .route_layer(middleware::from_fn_with_state(
@@ -31,60 +32,40 @@ pub fn build_router(state: AppState, frontend_directory: String) -> Router {
 }
 
 // routes
-async fn get_vault_usecase(
+async fn list_persistent_nodes_usecase(
     State(state): State<AppState>,
     headers: HeaderMap,
-) -> Result<Json<VaultResponse>, ApiError> {
-    let token = extract_token(&headers);
+) -> Result<Json<PersistentNodesResponse>, ApiError> {
+    let auth = extract_auth(&headers);
 
-    let response = get_vault::get_vault_usecase(get_vault::RawParams {
-        token,
-        volume_path: state.volume_path,
-        network: state.network,
-        agents: state.agents,
-    })
-    .await?;
+    let response =
+        list_persistent_nodes::list_persistent_nodes_usecase(list_persistent_nodes::RawParams {
+            auth,
+            volume_path: state.volume_path,
+            network: state.network,
+            agents: state.agents,
+        })
+        .await?;
 
     Ok(Json(response))
 }
 
-async fn publish_changes_usecase(
+async fn create_persistent_node_usecase(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Json(body): Json<PublishRequest>,
-) -> Result<Json<PublishedChangesResponse>, ApiError> {
-    let token = extract_token(&headers);
+    Json(body): Json<CreatePersistentNodeRequest>,
+) -> Result<Json<CreatedPersistentNodeResponse>, ApiError> {
+    let auth = extract_auth(&headers);
 
-    let response = publish_changes::publish_changes_usecase(publish_changes::RawParams {
-        token,
-        network: state.network,
-        agents: state.agents,
-        expected_admins_version: body.expected_admins_version,
-        expected_version: body.expected_version,
-        operations: body.operations,
-    })
-    .await?;
-
-    Ok(Json(response))
-}
-
-async fn generate_member_usecase(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Json(body): Json<GenerateMemberRequest>,
-) -> Result<Json<GeneratedMemberResponse>, ApiError> {
-    let token = extract_token(&headers);
-
-    let response = generate_member::generate_member_usecase(generate_member::RawParams {
-        token,
-        volume_path: state.volume_path,
-        network: state.network,
-        agents: state.agents,
-        persistent: body.persistent,
-        peer_with_admin: body.peer_with_admin,
-        peer_with_persistent_nodes: body.peer_with_persistent_nodes,
-    })
-    .await?;
+    let response =
+        create_persistent_node::create_persistent_node_usecase(create_persistent_node::RawParams {
+            auth,
+            volume_path: state.volume_path,
+            network: state.network,
+            agents: state.agents,
+            node_token: body.token,
+        })
+        .await?;
 
     Ok(Json(response))
 }
@@ -94,11 +75,11 @@ async fn delete_persistent_node_usecase(
     headers: HeaderMap,
     Path(member_id): Path<String>,
 ) -> Result<Json<DeletedPersistentNodeResponse>, ApiError> {
-    let token = extract_token(&headers);
+    let auth = extract_auth(&headers);
 
     let response =
         delete_persistent_node::delete_persistent_node_usecase(delete_persistent_node::RawParams {
-            token,
+            auth,
             volume_path: state.volume_path,
             network: state.network,
             agents: state.agents,
@@ -110,9 +91,9 @@ async fn delete_persistent_node_usecase(
 }
 
 // support
-fn extract_token(headers: &HeaderMap) -> Option<String> {
+fn extract_auth(headers: &HeaderMap) -> Option<String> {
     headers
-        .get(TOKEN_HEADER)
+        .get(AUTH_HEADER)
         .and_then(|value| value.to_str().ok())
         .map(str::to_owned)
 }

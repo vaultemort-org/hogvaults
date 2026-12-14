@@ -1,32 +1,30 @@
 use super::*;
 
 pub struct RawParams {
-    pub token: Option<String>,
+    pub auth: Option<String>,
     pub volume_path: PathBuf,
     pub network: NetworkConfig,
     pub agents: Agents,
 }
 
 pub(super) struct Params {
-    pub token: String,
+    pub topic: String,
     pub volume_path: PathBuf,
-    pub replica: Storage,
 }
 
 pub(super) async fn parse_params(raw_params: RawParams) -> Result<Params, ApiError> {
-    let token = validation::required_token(raw_params.token)?;
+    let verified = admin_auth::verify(raw_params.auth, "list_nodes", "")?;
     let network = agent::add_local_persistent_nodes_to_network(
         raw_params.network,
         &raw_params.agents,
-        &token,
+        &verified.topic,
     )
     .await;
-    let replica = vault::sync_to_memory(network, &token).await?;
-    vault::require_admin(&replica, &token).await?;
+    let replica = vault::sync_to_memory(network, &verified.sync_token).await?;
+    vault::require_admin(&replica, &verified.sync_token, &verified.signer).await?;
 
     Ok(Params {
-        token,
+        topic: verified.topic,
         volume_path: raw_params.volume_path,
-        replica,
     })
 }

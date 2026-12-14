@@ -10,15 +10,14 @@ use crate::{
         agent::{self, Agents},
         persistent_node, vault,
     },
-    utils::{api_error::ApiError, validation, vaultemort_adapter},
+    utils::{admin_auth, api_error::ApiError, validation},
 };
 use validator::parse_params;
 
+pub type DeletedPersistentNodeResponse = Vec<String>;
 pub type UsecaseResult = Result<DeletedPersistentNodeResponse, ApiError>;
 pub use main::delete_persistent_node_usecase;
 pub use validator::RawParams;
-
-pub type DeletedPersistentNodeResponse = Vec<String>;
 
 #[cfg(test)]
 mod tests {

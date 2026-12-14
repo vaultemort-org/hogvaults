@@ -1,3 +1,10 @@
+import initWasm, {
+  fetch_vault as wasmFetchVault,
+  generate_member as wasmGenerateMember,
+  publish_changes as wasmPublishChanges,
+  sign_admin_request as wasmSignAdminRequest,
+} from "./wasm/hogvaults_wasm";
+
 export type VaultData = {
   session_member_id: string;
   vault_id: string;
@@ -66,14 +73,61 @@ export function errorMessage(error: unknown, fallback: string): string {
   return fallback;
 }
 
-async function request<T>(
-  path: string,
-  options: { method?: string; token?: string; body?: unknown } = {},
-): Promise<T> {
-  const headers: Record<string, string> = {};
-  if (options.token) {
-    headers["x-hogvaults-token"] = options.token;
+let wasmInitPromise: Promise<unknown> | null = null;
+
+async function ensureWasm(): Promise<void> {
+  if (!wasmInitPromise) {
+    wasmInitPromise = initWasm();
   }
+  await wasmInitPromise;
+}
+
+function toWasmClientError(error: unknown): ApiClientError {
+  if (error instanceof ApiClientError) {
+    return error;
+  }
+
+  let raw: string;
+  if (typeof error === "string") {
+    raw = error;
+  } else if (error instanceof Error) {
+    raw = error.message;
+  } else {
+    raw = String(error);
+  }
+
+  try {
+    const parsed = JSON.parse(raw) as { status?: number; code?: string; message?: string };
+    if (typeof parsed.message === "string") {
+      const status = typeof parsed.status === "number" ? parsed.status : 500;
+      const code = typeof parsed.code === "string" ? parsed.code : "internal_error";
+      return new ApiClientError(status, code, parsed.message);
+    }
+  } catch {
+  }
+
+  return new ApiClientError(500, "internal_error", raw || "Operation failed.");
+}
+
+async function signedNodeRequest<T>(
+  path: string,
+  token: string,
+  action: string,
+  payload: string,
+  options: { method?: string; body?: unknown } = {},
+): Promise<T> {
+  await ensureWasm();
+
+  let authHeader: string;
+  try {
+    authHeader = wasmSignAdminRequest(token, action, payload);
+  } catch (error) {
+    throw toWasmClientError(error);
+  }
+
+  const headers: Record<string, string> = {
+    "x-hogvaults-auth": authHeader,
+  };
 
   let encodedBody: string | undefined;
   if (options.body !== undefined) {
@@ -88,37 +142,56 @@ async function request<T>(
   });
 
   const text = await response.text();
-  let payload: Record<string, unknown> | null = null;
+  let parsed: Record<string, unknown> | null = null;
   if (text) {
     try {
-      payload = JSON.parse(text) as Record<string, unknown>;
+      parsed = JSON.parse(text) as Record<string, unknown>;
     } catch {
-      payload = null;
+      parsed = null;
     }
   }
 
   if (!response.ok) {
-    const code = typeof payload?.code === "string" ? payload.code : "error";
+    const code = typeof parsed?.code === "string" ? parsed.code : "error";
     const message =
-      typeof payload?.error === "string"
-        ? payload.error
+      typeof parsed?.error === "string"
+        ? parsed.error
         : `Request failed (${response.status})`;
     throw new ApiClientError(response.status, code, message);
   }
 
-  return payload as T;
+  return parsed as T;
 }
 
-export function fetchVault(token: string): Promise<VaultData> {
-  return request<VaultData>("/api/vault", { token });
+export async function fetchVault(token: string): Promise<VaultData> {
+  const persistentNodeIds = await signedNodeRequest<string[]>(
+    "/api/nodes",
+    token,
+    "list_nodes",
+    "",
+  );
+
+  try {
+    const raw = await wasmFetchVault(token, JSON.stringify(persistentNodeIds));
+    const snapshot = JSON.parse(raw) as Omit<VaultData, "persistent_node_ids">;
+    return {
+      ...snapshot,
+      persistent_node_ids: persistentNodeIds,
+    };
+  } catch (error) {
+    throw toWasmClientError(error);
+  }
 }
 
-export function publishChanges(
+export async function publishChanges(
   token: string,
   expectedAdminsVersion: number,
   expectedVersion: number,
   queue: QueuedChange[],
+  persistentNodeIds: string[],
 ): Promise<PublishResult> {
+  await ensureWasm();
+
   const operations = queue.map((item) => {
     if (item.type === "set_label") return { type: item.type, id: item.id, label: item.label };
     if (item.type === "remove_label") return { type: item.type, id: item.id };
@@ -131,33 +204,57 @@ export function publishChanges(
     return { type: item.type, path: item.path, id: item.id };
   });
 
-  return request<PublishResult>("/api/publish", {
-    method: "POST",
-    token,
-    body: {
-      expected_admins_version: expectedAdminsVersion,
-      expected_version: expectedVersion,
-      operations,
-    },
-  });
+  try {
+    const raw = await wasmPublishChanges(
+      token,
+      JSON.stringify(persistentNodeIds),
+      BigInt(expectedAdminsVersion),
+      BigInt(expectedVersion),
+      JSON.stringify(operations),
+    );
+    return JSON.parse(raw) as PublishResult;
+  } catch (error) {
+    throw toWasmClientError(error);
+  }
 }
 
-export function generateMember(token: string, options: GenerateMemberOptions): Promise<GeneratedMember> {
-  return request<GeneratedMember>("/api/members/generate", {
-    method: "POST",
-    token,
-    body: {
-      persistent: options.persistent,
-      peer_with_admin: options.peerWithAdmin,
-      peer_with_persistent_nodes: options.peerWithPersistentNodes,
-    },
-  });
+export async function generateMember(
+  token: string,
+  options: GenerateMemberOptions,
+  persistentNodeIds: string[],
+): Promise<GeneratedMember> {
+  await ensureWasm();
+
+  let generated: { id: string; token: string };
+  try {
+    const raw = await wasmGenerateMember(
+      token,
+      options.peerWithAdmin,
+      options.peerWithPersistentNodes,
+      JSON.stringify(persistentNodeIds),
+    );
+    generated = JSON.parse(raw) as { id: string; token: string };
+  } catch (error) {
+    throw toWasmClientError(error);
+  }
+
+  if (options.persistent) {
+    await signedNodeRequest("/api/nodes", token, "create_node", generated.id, {
+      method: "POST",
+      body: { token: generated.token },
+    });
+  }
+
+  return {
+    id: generated.id,
+    token: generated.token,
+    persistent: options.persistent,
+  };
 }
 
 export function deletePersistentNode(token: string, nodeId: string): Promise<string[]> {
-  return request<string[]>(`/api/nodes/${nodeId}`, {
+  return signedNodeRequest<string[]>(`/api/nodes/${nodeId}`, token, "delete_node", nodeId, {
     method: "DELETE",
-    token,
   });
 }
 

@@ -1,18 +1,15 @@
-use std::{collections::BTreeMap, sync::Arc};
+use std::sync::Arc;
 
-use iroh::{EndpointAddr, EndpointId};
+use iroh::{EndpointAddr, SecretKey};
 use tokio_util::sync::CancellationToken;
 use vaultemort::{
-    NetworkConfig, Storage, SyncOptions, UsecaseError, VaultVersion, identity,
+    NetworkConfig, Storage, SyncOptions, UsecaseError,
+    identity::{self, SignatureRecord},
     usecases::{
-        generate_member_id::{self, generate_member_id_usecase},
-        list_labels::{self, list_labels_usecase},
-        list_members::{self, list_members_usecase},
-        list_secrets::{self, VaultSecrets, list_secrets_usecase},
-        publish_vault::{self, Operation, Publication, publish_vault_usecase},
+        list_admins::{self, list_admins_usecase},
         start_agent::{self, SyncMode, start_agent_usecase},
         sync_vault::{self, AgentEvent, sync_vault_usecase},
-        vault_status::{self, ParamError, VaultStatus, vault_status_usecase},
+        vault_status::ParamError,
     },
 };
 
@@ -23,98 +20,70 @@ pub enum AgentExit {
     Retry,
 }
 
-pub struct GeneratedMember {
-    pub id: String,
-    pub token: String,
-}
-
 pub fn member_id(token: &str) -> Result<String, ApiError> {
     let member = identity::parse_token(Some(token))
-        .map_err(|_| ApiError::Unauthorized("Invalid Vaultemort token.".to_owned()))?;
+        .map_err(|_| ApiError::BadRequest("Invalid Vaultemort token.".to_owned()))?;
 
     let id = identity::id(&member).to_string();
     Ok(id)
 }
 
-pub async fn status(replica: &Storage, token: &str) -> Result<Option<VaultStatus>, ApiError> {
-    let result = vault_status_usecase(vault_status::RawParams {
+pub fn vault_id(token: &str) -> Result<String, ApiError> {
+    let member = identity::parse_token(Some(token))
+        .map_err(|_| ApiError::Unauthorized("Invalid vault identity.".to_owned()))?;
+
+    let id = identity::vault_id(&member);
+    Ok(id)
+}
+
+pub fn verify_signature(
+    signer_id: &str,
+    signature: String,
+    payload: &[u8],
+) -> Result<(), ApiError> {
+    let signer = identity::parse_id(signer_id)
+        .map_err(|_| ApiError::Unauthorized("Invalid signer ID.".to_owned()))?;
+    let record = SignatureRecord { signer, signature };
+
+    identity::verify_signature(&record, payload)
+        .map_err(|_| ApiError::Unauthorized("Invalid admin signature.".to_owned()))?;
+
+    Ok(())
+}
+
+pub fn ephemeral_sync_token(root: &str, peers: &[String], topic: &str) -> String {
+    let secret_bytes = SecretKey::generate().to_bytes();
+    let mut secret_hex = String::with_capacity(64);
+    for byte in secret_bytes {
+        secret_hex.push_str(&format!("{byte:02x}"));
+    }
+
+    let mut parts = Vec::with_capacity(peers.len() + 3);
+    parts.push(root);
+    for peer in peers {
+        parts.push(peer.as_str());
+    }
+    parts.push(topic);
+    parts.push(&secret_hex);
+
+    parts.join(".")
+}
+
+pub async fn admins(replica: &Storage, token: &str) -> Result<Vec<String>, ApiError> {
+    let result = list_admins_usecase(list_admins::RawParams {
         storage: replica.clone(),
         sync: SyncOptions::default(),
         token: Some(token.to_owned()),
     })
     .await;
 
-    let status = match result {
-        Ok(status) => Some(status),
-        Err(UsecaseError::InvalidParams(ParamError::MissingVault)) => None,
+    let admins = match result {
+        Ok(admins) => admins,
+        Err(UsecaseError::InvalidParams(ParamError::MissingVault)) => Vec::new(),
         Err(error) => return Err(error.into()),
     };
 
-    Ok(status)
-}
-
-pub async fn secrets(replica: &Storage, token: &str) -> Result<VaultSecrets, ApiError> {
-    let secrets = list_secrets_usecase(list_secrets::RawParams {
-        storage: replica.clone(),
-        sync: SyncOptions::default(),
-        token: Some(token.to_owned()),
-    })
-    .await?;
-
-    Ok(secrets)
-}
-
-pub async fn members(replica: &Storage, token: &str) -> Result<Vec<(String, String)>, ApiError> {
-    let members = list_members_usecase(list_members::RawParams {
-        storage: replica.clone(),
-        sync: SyncOptions::default(),
-        token: Some(token.to_owned()),
-    })
-    .await?;
-
-    Ok(members)
-}
-
-pub async fn labels(replica: &Storage, token: &str) -> Result<BTreeMap<String, String>, ApiError> {
-    let labels = list_labels_usecase(list_labels::RawParams {
-        storage: replica.clone(),
-        sync: SyncOptions::default(),
-        token: Some(token.to_owned()),
-    })
-    .await?;
-
-    Ok(labels)
-}
-
-pub async fn generate_member(
-    token: String,
-    peer_ids: &[String],
-) -> Result<GeneratedMember, ApiError> {
-    let mut peers = Vec::with_capacity(peer_ids.len());
-    for peer_id in peer_ids {
-        let id = peer_id.parse::<EndpointId>().map_err(|error| {
-            ApiError::internal(format!("failed to parse peer ID {peer_id}: {error}"))
-        })?;
-        peers.push(EndpointAddr::new(id));
-    }
-
-    let network = NetworkConfig {
-        peers,
-        ..NetworkConfig::default()
-    };
-
-    let member = generate_member_id_usecase(generate_member_id::RawParams {
-        storage: Storage::memory(),
-        sync: SyncOptions::new(network),
-        token: Some(token),
-        add_to: None,
-    })
-    .await?;
-
-    let id = identity::id(&member).to_string();
-    let token = identity::token(&member);
-
-    Ok(GeneratedMember { id, token })
+    Ok(admins)
 }
 
 pub async fn sync(
@@ -138,26 +107,6 @@ pub async fn sync(
     })?;
 
     Ok(())
-}
-
-pub async fn publish(
-    replica: &Storage,
-    network: NetworkConfig,
-    token: String,
-    operations: Vec<Operation>,
-    expected_version: VaultVersion,
-) -> Result<Publication, ApiError> {
-    let publication = publish_vault_usecase(publish_vault::RawParams {
-        confirm: true,
-        storage: replica.clone(),
-        sync: sync_options(network, "publication"),
-        token: Some(token),
-        operations,
-        expected_version: Some(expected_version),
-    })
-    .await?;
-
-    Ok(publication)
 }
 
 pub async fn start_agent(

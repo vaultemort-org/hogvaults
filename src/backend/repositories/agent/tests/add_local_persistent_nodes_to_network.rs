@@ -1,74 +1,43 @@
 use super::*;
 
-mod when_peers_are_already_configured {
+mod when_adding_local_persistent_nodes {
     use super::*;
 
     #[tokio::test]
-    async fn it_keeps_existing_peers_before_local_nodes() {
+    async fn it_adds_only_running_agents_from_the_same_vault() {
         let volume = volume();
-        let first = seeded_peer(&volume).await;
-        let second = seeded_peer(&volume).await;
         let node = member(&volume).await;
+        let storage = persistent_node::vault_storage(&volume.path, &node.id);
         start(
             &volume.agents,
             &node.id,
             node.token.clone(),
-            Storage::memory(),
+            storage,
             volume.network.clone(),
         )
         .await;
-        let local = wait_for_agent_address(&volume.agents, &node.token).await;
-        let mut network = volume.network.clone();
-        network.peers = vec![first.address.clone(), second.address.clone()];
+        let expected = wait_for_agent_address(&volume.agents, &node.token).await;
 
+        let other_volume = super::volume();
+        let other_node = member(&other_volume).await;
+        let other_storage = persistent_node::vault_storage(&other_volume.path, &other_node.id);
+        start(
+            &volume.agents,
+            &other_node.id,
+            other_node.token.clone(),
+            other_storage,
+            other_volume.network.clone(),
+        )
+        .await;
+        wait_for_agent_address(&volume.agents, &other_node.token).await;
+
+        let topic = validation::token_topic(&volume.root_token);
         let network =
-            add_local_persistent_nodes_to_network(network, &volume.agents, &volume.root_token)
-                .await;
+            add_local_persistent_nodes_to_network(offline_network(), &volume.agents, topic).await;
+
+        assert_eq!(network.peers.len(), 1);
+        assert_eq!(network.peers[0].id, expected.id);
 
         stop_all(&volume.agents).await;
-        let expected = vec![first.address.clone(), second.address.clone(), local];
-        stop_agent(first).await;
-        stop_agent(second).await;
-        assert_eq!(network.peers, expected);
-    }
-}
-
-mod when_nodes_belong_to_different_vaults {
-    use super::*;
-
-    #[tokio::test]
-    async fn it_returns_listening_nodes_of_the_token_vault_only() {
-        let volume = volume();
-        let own = member(&volume).await;
-        let stranger_volume = crate::utils::test_support::volume();
-        let stranger = member(&stranger_volume).await;
-        start(
-            &volume.agents,
-            &own.id,
-            own.token.clone(),
-            Storage::memory(),
-            volume.network.clone(),
-        )
-        .await;
-        start(
-            &volume.agents,
-            &stranger.id,
-            stranger.token.clone(),
-            Storage::memory(),
-            volume.network.clone(),
-        )
-        .await;
-        wait_for_agent_address(&volume.agents, &stranger.token).await;
-        let own_address = wait_for_agent_address(&volume.agents, &own.token).await;
-
-        let network = add_local_persistent_nodes_to_network(
-            volume.network,
-            &volume.agents,
-            &volume.root_token,
-        )
-        .await;
-
-        stop_all(&volume.agents).await;
-        assert_eq!(network.peers, vec![own_address]);
     }
 }

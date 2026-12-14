@@ -33,13 +33,14 @@ pub fn list(volume_path: &Path) -> Result<Vec<PersistentNode>, ApiError> {
     Ok(nodes)
 }
 
-pub fn ids_in_vault(volume_path: &Path, token: &str) -> Result<Vec<String>, ApiError> {
-    let topic = validation::token_topic(token);
+pub fn ids_in_vault(volume_path: &Path, root: &str, topic: &str) -> Result<Vec<String>, ApiError> {
     let nodes = list(volume_path)?;
 
     let mut ids = Vec::new();
     for node in nodes {
-        if validation::token_topic(&node.token) == topic {
+        if validation::token_root(&node.token) == root
+            && validation::token_topic(&node.token) == topic
+        {
             ids.push(node.id);
         }
     }

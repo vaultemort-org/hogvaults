@@ -1,53 +1,31 @@
 use super::*;
 
-mod when_the_replica_has_no_vault {
+mod when_checking_admin_access {
     use super::*;
 
     #[tokio::test]
-    async fn it_rejects_as_unauthorized() {
-        let volume = volume();
-
-        let result = require_admin(&volume.replica, &volume.root_token).await;
-
-        assert_eq!(
-            result,
-            Err(ApiError::Unauthorized(
-                "Admin token is required.".to_owned()
-            ))
-        );
-    }
-}
-
-mod when_the_token_belongs_to_an_admin {
-    use super::*;
-
-    #[tokio::test]
-    async fn it_lets_it_through() {
-        let volume = volume();
+    async fn it_accepts_root_and_delegated_admins_and_rejects_workers() {
+        let mut volume = volume();
         create_vault(&volume).await;
+        let admin = delegated_admin(&volume).await;
+        let worker = member(&volume).await;
+        let peer = serve(&mut volume).await;
 
-        let result = require_admin(&volume.replica, &volume.root_token).await;
+        let replica = sync_to_memory(volume.network.clone(), &worker.token)
+            .await
+            .unwrap();
+        let root_id = vaultemort_adapter::member_id(&volume.root_token).unwrap();
 
-        assert_eq!(result, Ok(()));
-    }
-}
+        require_admin(&replica, &worker.token, &root_id)
+            .await
+            .unwrap();
+        require_admin(&replica, &worker.token, &admin.id)
+            .await
+            .unwrap();
 
-mod when_the_token_belongs_to_a_member {
-    use super::*;
+        let rejected = rejection(require_admin(&replica, &worker.token, &worker.id).await);
+        assert!(matches!(rejected, ApiError::Unauthorized(_)));
 
-    #[tokio::test]
-    async fn it_rejects_as_unauthorized() {
-        let volume = volume();
-        create_vault(&volume).await;
-        let member = member(&volume).await;
-
-        let result = require_admin(&volume.replica, &member.token).await;
-
-        assert_eq!(
-            result,
-            Err(ApiError::Unauthorized(
-                "Admin token is required.".to_owned()
-            ))
-        );
+        stop_agent(peer).await;
     }
 }

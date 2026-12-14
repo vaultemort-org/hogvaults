@@ -405,11 +405,15 @@ function HogvaultsApp() {
     const activeSession = sessionSeq.current;
     setBusy(true);
     try {
-      const member = await generateMember(token, {
-        persistent: genPersistent,
-        peerWithAdmin: genPeerWithAdmin,
-        peerWithPersistentNodes: genPeerWithNodes,
-      });
+      const member = await generateMember(
+        token,
+        {
+          persistent: genPersistent,
+          peerWithAdmin: genPeerWithAdmin,
+          peerWithPersistentNodes: genPeerWithNodes,
+        },
+        vault?.persistent_node_ids ?? [],
+      );
       if (sessionSeq.current !== activeSession) {
         return;
       }
@@ -530,6 +534,7 @@ function HogvaultsApp() {
         vault.admins_version,
         vault.version,
         queue,
+        vault.persistent_node_ids,
       );
     } catch (error) {
       if (sessionSeq.current !== activeSession) {

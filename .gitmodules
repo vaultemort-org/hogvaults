@@ -1,0 +1,3 @@
+[submodule "vendor/vaultemort"]
+	path = vendor/vaultemort
+	url = https://github.com/infinition-jp/vaultemort.git

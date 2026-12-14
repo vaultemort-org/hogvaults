@@ -27,3 +27,19 @@ pub struct RunningAgent {
 }
 
 pub type Agents = Arc<tokio::sync::Mutex<HashMap<String, RunningAgent>>>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::time;
+
+    use crate::{
+        repositories::{persistent_node, vault},
+        utils::test_support::*,
+    };
+
+    mod add_local_persistent_nodes_to_network;
+    mod start;
+    mod stop;
+    mod stop_all;
+}

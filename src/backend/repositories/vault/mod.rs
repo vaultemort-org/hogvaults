@@ -15,3 +15,15 @@ pub struct Vault {
     pub labels: BTreeMap<String, String>,
     pub members: BTreeMap<String, Vec<String>>,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vaultemort::usecases::publish_vault::Operation;
+
+    use crate::utils::test_support::*;
+
+    mod read;
+    mod require_admin;
+    mod sync_to_memory;
+}

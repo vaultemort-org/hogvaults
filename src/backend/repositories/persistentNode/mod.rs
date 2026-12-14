@@ -15,3 +15,17 @@ pub struct PersistentNode {
     pub id: String,
     pub token: String,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    use crate::utils::test_support::*;
+
+    mod delete;
+    mod ids_in_vault;
+    mod list;
+    mod vault_storage;
+    mod write;
+}

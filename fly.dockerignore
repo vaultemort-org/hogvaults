@@ -5,6 +5,9 @@
 !src/**
 !production-server-scripts/
 !production-server-scripts/**
+!vendor/
+!vendor/**
+**/target
 **/node_modules
 **/dist
 **/coverage

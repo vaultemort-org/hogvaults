@@ -19,13 +19,12 @@ FROM rust:1-bookworm AS builder-backend
 WORKDIR /usr/app
 
 COPY Cargo.toml Cargo.lock ./
+COPY vendor/vaultemort ./vendor/vaultemort
 COPY src/backend ./src/backend
-COPY src/backend-audits ./src/backend-audits
 
-RUN cargo test --locked \
- && cargo build --release --locked \
+RUN cargo build --release --locked \
  && mkdir -p dist \
- && cp target/release/hogvaults target/release/backend-audits dist/
+ && cp target/release/hogvaults dist/
 
 
 #
@@ -35,15 +34,10 @@ WORKDIR /usr/app
 ENV FRONTEND_DIRECTORY=/usr/app/public
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends awscli bash bind9-dnsutils ca-certificates curl jq runit serf \
+ && apt-get install -y --no-install-recommends bash bind9-dnsutils ca-certificates curl runit serf \
  && rm -rf /var/lib/apt/lists/*
 
-RUN useradd --system --user-group --no-create-home --shell /usr/sbin/nologin caddy
-
-COPY --from=hashicorp/vault:1.21.4 /bin/vault /usr/local/bin/vault
-COPY --from=caddy:2.11-alpine /usr/bin/caddy /usr/local/bin/caddy
 COPY --from=builder-backend /usr/app/dist/hogvaults /usr/local/bin/hogvaults
-COPY --from=builder-backend /usr/app/dist/backend-audits /usr/local/bin/backend-audits
 COPY --from=builder-frontend /usr/app/dist ./public
 COPY production-server-scripts ./production-server-scripts
 RUN chmod +x ./production-server-scripts/*.sh

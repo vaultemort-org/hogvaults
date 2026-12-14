@@ -1,9 +1,8 @@
-pub(crate) mod get_health_usecase;
-pub(crate) mod get_readiness_usecase;
-pub(crate) mod get_token_usage_usecase;
-
-pub(crate) enum UsecaseResult<Payload, ParamError, Error> {
-    Success(Payload),
-    InvalidParams(ParamError),
-    Failure(Error),
-}
+#[path = "deletePersistentNode/mod.rs"]
+pub mod delete_persistent_node;
+#[path = "generateMember/mod.rs"]
+pub mod generate_member;
+#[path = "getVault/mod.rs"]
+pub mod get_vault;
+#[path = "publishChanges/mod.rs"]
+pub mod publish_changes;

@@ -1,0 +1,20 @@
+#!/bin/sh
+set -eu
+
+source_dir=/usr/app/vendor/vaultemort
+binary=/usr/app/target/debug/vaultemort
+
+needs_build() {
+  [ ! -x "$binary" ] || find "$source_dir/src" "$source_dir/Cargo.toml" "$source_dir/Cargo.lock" \
+    -newer "$binary" -print -quit | grep -q .
+}
+
+if needs_build; then
+  echo 'Building Vaultemort CLI...' >&2
+  cargo build --quiet --locked \
+    --manifest-path "$source_dir/Cargo.toml" \
+    --target-dir /usr/app/target \
+    --bin vaultemort
+fi
+
+exec "$binary" "$@"

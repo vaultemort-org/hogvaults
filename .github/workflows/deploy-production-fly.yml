@@ -1,4 +1,4 @@
-name: Deploy UI to Fly.io (production)
+name: Deploy to Fly.io (production)
 
 on:
   workflow_dispatch:
@@ -10,15 +10,23 @@ permissions:
 
 concurrency:
   group: deploy-production
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
-      - name: Deploy UI to Fly.io
+        with:
+          submodules: true
+          persist-credentials: false
+          token: ${{ secrets.VAULTEMORT_READ_TOKEN }}
+
+      - name: Test
+        run: NO_PORT=1 ./scripts/run-dev-env-docker.sh shell bash -c 'cargo test --locked && pnpm --dir src/frontend install --frozen-lockfile && pnpm --dir src/frontend run build'
+
+      - name: Deploy to Fly.io
         env:
           FLY_ACCESS_TOKEN: ${{ secrets.FLY_ACCESS_TOKEN }}
-        run: NO_PORT=1 ./scripts/run-dev-env-docker.sh shell ./scripts/deploy-to-production.sh app
+        run: NO_PORT=1 ./scripts/run-dev-env-docker.sh shell ./scripts/deploy-to-production.sh

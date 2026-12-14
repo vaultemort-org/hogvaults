@@ -32,7 +32,7 @@ find_other_serf_nodes() {
   # 3. drop dig error lines
   # 4. drop own IP, so Serf can't join only itself
   local APPS
-  APPS=$(dig +short +time=2 +tries=1 _apps.internal TXT | tr -s '", ' ' ' || true) # 1.
+  APPS=$(dig +short +time=2 +tries=1 _apps.internal TXT | tr -s '", ' ' ') # 1.
 
   for APP in $APPS; do
     dig +short +time=2 +tries=1 AAAA "$APP.internal" | # 2.

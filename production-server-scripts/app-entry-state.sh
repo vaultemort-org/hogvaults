@@ -1,16 +1,8 @@
-#!/bin/bash
+#!/bin/sh
 
-set -euo pipefail
+set -eu
 
-cd "$(dirname "${BASH_SOURCE[0]}")"
-
-. ./bootstrap-steps/init.sh
-setup_storage
-. ./bootstrap-steps/start-vault.sh
-. ./bootstrap-steps/start-vault-audit-api.sh
-. ./bootstrap-steps/start-vault-proxy.sh
-. ./bootstrap-steps/rotate-vault-audits.sh
-. ./bootstrap-steps/schedule-vault-backups.sh
-. ./bootstrap-steps/machine-health-check-alerting/machine-health-check-alerting.sh
-wait -n
-exit 1
+. ./production-server-scripts/bootstrap-steps/init.sh
+. ./production-server-scripts/bootstrap-steps/start-ui.sh
+. ./production-server-scripts/bootstrap-steps/machine-health-check-alerting/machine-health-check-alerting.sh
+. ./production-server-scripts/bootstrap-steps/runit-wrapping-wait.sh

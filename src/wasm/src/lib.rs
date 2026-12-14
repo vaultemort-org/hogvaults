@@ -53,6 +53,7 @@ struct GeneratedMember {
 #[derive(Serialize)]
 struct SignedAdminRequest {
     root: String,
+    peers: Vec<String>,
     topic: String,
     vault_id: String,
     action: String,
@@ -285,6 +286,7 @@ fn build_signed_admin_request(
 ) -> Result<SignedAdminRequest, WasmError> {
     let member = parse_token(token)?;
     let root = token_root(token).to_owned();
+    let peers = token_peer_ids(token);
     let topic = token_topic(token).to_owned();
     let vault_id = identity::vault_id(&member);
     let timestamp = SystemTime::now()
@@ -292,11 +294,13 @@ fn build_signed_admin_request(
         .map_err(|error| internal_error(format!("System clock error: {error}")))?
         .as_secs();
 
-    let message = format!("hogvaults:v1:{action}:{root}:{topic}:{vault_id}:{timestamp}:{payload}");
+    let joined_peers = peers.join(",");
+    let message = format!("hogvaults:v1:{action}:{root}:{joined_peers}:{topic}:{vault_id}:{timestamp}:{payload}");
     let record = identity::sign_for_member(&member, message.as_bytes());
 
     Ok(SignedAdminRequest {
         root,
+        peers,
         topic,
         vault_id,
         action,

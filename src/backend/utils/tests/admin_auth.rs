@@ -59,6 +59,7 @@ mod verify {
 
         let member = identity::parse_token(Some(&volume.root_token)).unwrap();
         let root = validation::token_root(&volume.root_token).to_owned();
+        let peers: Vec<String> = Vec::new();
         let topic = validation::token_topic(&volume.root_token).to_owned();
         let vault_id = identity::vault_id(&member);
         let expired = SystemTime::now()
@@ -66,11 +67,19 @@ mod verify {
             .unwrap()
             .as_secs()
             .saturating_sub(120);
-        let message =
-            admin_auth::signing_message("list_nodes", &root, &topic, &vault_id, expired, "");
+        let message = admin_auth::signing_message(
+            "list_nodes",
+            &root,
+            &peers,
+            &topic,
+            &vault_id,
+            expired,
+            "",
+        );
         let record = identity::sign_for_member(&member, message.as_bytes());
         let expired_header = serde_json::to_string(&SignedAdminRequest {
             root,
+            peers,
             topic,
             vault_id,
             action: "list_nodes".to_owned(),

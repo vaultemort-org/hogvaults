@@ -15,19 +15,14 @@ pub(super) struct Params {
 
 pub(super) async fn parse_params(raw_params: RawParams) -> Result<Params, ApiError> {
     let verified = admin_auth::verify(raw_params.auth, "list_nodes", "")?;
-
-    let local_ids =
-        persistent_node::ids_in_vault(&raw_params.volume_path, &verified.root, &verified.topic)?;
-    if !local_ids.is_empty() {
-        let network = agent::add_local_persistent_nodes_to_network(
-            raw_params.network,
-            &raw_params.agents,
-            &verified.topic,
-        )
-        .await;
-        let replica = vault::sync_to_memory(network, &verified.sync_token).await?;
-        vault::require_admin(&replica, &verified.sync_token, &verified.signer).await?;
-    }
+    let network = agent::add_local_persistent_nodes_to_network(
+        raw_params.network,
+        &raw_params.agents,
+        &verified.topic,
+    )
+    .await;
+    let replica = vault::sync_to_memory(network, &verified.sync_token).await?;
+    vault::require_admin(&replica, &verified.sync_token, &verified.signer).await?;
 
     Ok(Params {
         root: verified.root,

@@ -206,17 +206,20 @@ pub(crate) async fn wait_for_agent_address(agents: &Agents, token: &str) -> Endp
 pub(crate) fn sign_admin_auth(token: &str, action: &str, payload: &str) -> String {
     let member = identity::parse_token(Some(token)).unwrap();
     let root = validation::token_root(token).to_owned();
+    let peers: Vec<String> = Vec::new();
     let topic = validation::token_topic(token).to_owned();
     let vault_id = identity::vault_id(&member);
     let timestamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_secs();
-    let message = admin_auth::signing_message(action, &root, &topic, &vault_id, timestamp, payload);
+    let message =
+        admin_auth::signing_message(action, &root, &peers, &topic, &vault_id, timestamp, payload);
     let record = identity::sign_for_member(&member, message.as_bytes());
 
     serde_json::to_string(&SignedAdminRequest {
         root,
+        peers,
         topic,
         vault_id,
         action: action.to_owned(),

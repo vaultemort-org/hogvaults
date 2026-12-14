@@ -1,10 +1,8 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use iroh::SecretKey;
 use serde::{Deserialize, Serialize};
-use vaultemort::identity::{self, SignatureRecord};
 
-use crate::utils::api_error::ApiError;
+use crate::utils::{api_error::ApiError, validation, vaultemort_adapter};
 
 const MAX_PAST_SKEW_SECS: u64 = 60;
 const MAX_FUTURE_SKEW_SECS: u64 = 15;
@@ -12,6 +10,8 @@ const MAX_FUTURE_SKEW_SECS: u64 = 15;
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct SignedAdminRequest {
     pub root: String,
+    #[serde(default)]
+    pub peers: Vec<String>,
     pub topic: String,
     pub vault_id: String,
     pub action: String,
@@ -31,12 +31,14 @@ pub struct VerifiedAdminRequest {
 pub fn signing_message(
     action: &str,
     root: &str,
+    peers: &[String],
     topic: &str,
     vault_id: &str,
     timestamp: u64,
     payload: &str,
 ) -> String {
-    format!("hogvaults:v1:{action}:{root}:{topic}:{vault_id}:{timestamp}:{payload}")
+    let joined_peers = peers.join(",");
+    format!("hogvaults:v1:{action}:{root}:{joined_peers}:{topic}:{vault_id}:{timestamp}:{payload}")
 }
 
 pub fn verify(
@@ -62,32 +64,32 @@ pub fn verify(
 
     verify_timestamp(request.timestamp)?;
 
-    let sync_token = build_ephemeral_token(&request.root, &request.topic);
-    let member = identity::parse_token(Some(&sync_token))
-        .map_err(|_| ApiError::Unauthorized("Invalid vault identity.".to_owned()))?;
+    for peer in &request.peers {
+        if validation::member_id(peer).is_err() {
+            return Err(ApiError::Unauthorized(
+                "Invalid peer ID in admin authorization.".to_owned(),
+            ));
+        }
+    }
 
-    if identity::vault_id(&member) != request.vault_id {
+    let sync_token =
+        vaultemort_adapter::ephemeral_sync_token(&request.root, &request.peers, &request.topic);
+    if vaultemort_adapter::vault_id(&sync_token)? != request.vault_id {
         return Err(ApiError::Unauthorized(
             "Vault ID does not match topic.".to_owned(),
         ));
     }
 
-    let signer = identity::parse_id(&request.signer)
-        .map_err(|_| ApiError::Unauthorized("Invalid signer ID.".to_owned()))?;
     let message = signing_message(
         &request.action,
         &request.root,
+        &request.peers,
         &request.topic,
         &request.vault_id,
         request.timestamp,
         &request.payload,
     );
-    let record = SignatureRecord {
-        signer,
-        signature: request.signature,
-    };
-    identity::verify_signature(&record, message.as_bytes())
-        .map_err(|_| ApiError::Unauthorized("Invalid admin signature.".to_owned()))?;
+    vaultemort_adapter::verify_signature(&request.signer, request.signature, message.as_bytes())?;
 
     Ok(VerifiedAdminRequest {
         root: request.root,
@@ -112,14 +114,4 @@ fn verify_timestamp(timestamp: u64) -> Result<(), ApiError> {
     }
 
     Ok(())
-}
-
-fn build_ephemeral_token(root: &str, topic: &str) -> String {
-    let secret_bytes = SecretKey::generate().to_bytes();
-    let mut secret_hex = String::with_capacity(64);
-    for byte in secret_bytes {
-        secret_hex.push_str(&format!("{byte:02x}"));
-    }
-
-    format!("{root}.{topic}.{secret_hex}")
 }

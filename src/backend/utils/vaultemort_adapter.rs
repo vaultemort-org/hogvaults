@@ -1,9 +1,10 @@
 use std::sync::Arc;
 
-use iroh::EndpointAddr;
+use iroh::{EndpointAddr, SecretKey};
 use tokio_util::sync::CancellationToken;
 use vaultemort::{
-    NetworkConfig, Storage, SyncOptions, UsecaseError, identity,
+    NetworkConfig, Storage, SyncOptions, UsecaseError,
+    identity::{self, SignatureRecord},
     usecases::{
         list_admins::{self, list_admins_usecase},
         start_agent::{self, SyncMode, start_agent_usecase},
@@ -25,6 +26,47 @@ pub fn member_id(token: &str) -> Result<String, ApiError> {
 
     let id = identity::id(&member).to_string();
     Ok(id)
+}
+
+pub fn vault_id(token: &str) -> Result<String, ApiError> {
+    let member = identity::parse_token(Some(token))
+        .map_err(|_| ApiError::Unauthorized("Invalid vault identity.".to_owned()))?;
+
+    let id = identity::vault_id(&member);
+    Ok(id)
+}
+
+pub fn verify_signature(
+    signer_id: &str,
+    signature: String,
+    payload: &[u8],
+) -> Result<(), ApiError> {
+    let signer = identity::parse_id(signer_id)
+        .map_err(|_| ApiError::Unauthorized("Invalid signer ID.".to_owned()))?;
+    let record = SignatureRecord { signer, signature };
+
+    identity::verify_signature(&record, payload)
+        .map_err(|_| ApiError::Unauthorized("Invalid admin signature.".to_owned()))?;
+
+    Ok(())
+}
+
+pub fn ephemeral_sync_token(root: &str, peers: &[String], topic: &str) -> String {
+    let secret_bytes = SecretKey::generate().to_bytes();
+    let mut secret_hex = String::with_capacity(64);
+    for byte in secret_bytes {
+        secret_hex.push_str(&format!("{byte:02x}"));
+    }
+
+    let mut parts = Vec::with_capacity(peers.len() + 3);
+    parts.push(root);
+    for peer in peers {
+        parts.push(peer.as_str());
+    }
+    parts.push(topic);
+    parts.push(&secret_hex);
+
+    parts.join(".")
 }
 
 pub async fn admins(replica: &Storage, token: &str) -> Result<Vec<String>, ApiError> {

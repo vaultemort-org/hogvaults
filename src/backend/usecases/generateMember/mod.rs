@@ -25,3 +25,13 @@ pub struct GeneratedMemberResponse {
     pub token: String,
     pub persistent: bool,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::utils::test_support::*;
+    use vaultemort::identity;
+
+    mod usecase;
+    mod validator;
+}

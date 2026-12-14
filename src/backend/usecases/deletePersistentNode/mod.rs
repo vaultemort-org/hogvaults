@@ -19,3 +19,12 @@ pub use main::delete_persistent_node_usecase;
 pub use validator::RawParams;
 
 pub type DeletedPersistentNodeResponse = Vec<String>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::utils::test_support::*;
+
+    mod usecase;
+    mod validator;
+}

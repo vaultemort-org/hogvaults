@@ -30,3 +30,12 @@ pub struct VaultResponse {
     pub labels: BTreeMap<String, String>,
     pub persistent_node_ids: Vec<String>,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::utils::test_support::*;
+
+    mod usecase;
+    mod validator;
+}

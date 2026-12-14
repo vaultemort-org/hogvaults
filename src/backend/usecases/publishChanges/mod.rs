@@ -24,3 +24,12 @@ pub struct PublishedChangesResponse {
     pub admins_version: u64,
     pub version: u64,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::utils::test_support::*;
+
+    mod usecase;
+    mod validator;
+}

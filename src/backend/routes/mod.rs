@@ -38,3 +38,6 @@ struct GenerateMemberRequest {
     #[serde(default)]
     peer_with_persistent_nodes: bool,
 }
+
+#[cfg(test)]
+mod tests;

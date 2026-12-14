@@ -14,7 +14,8 @@ pub async fn create_persistent_node_usecase(raw_params: RawParams) -> UsecaseRes
     )
     .await;
 
-    let persistent_node_ids = persistent_node::ids_in_vault(&params.volume_path, &params.topic)?;
+    let persistent_node_ids =
+        persistent_node::ids_in_vault(&params.volume_path, &params.root, &params.topic)?;
 
     Ok(CreatedPersistentNodeResponse {
         id: params.node_id,

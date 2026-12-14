@@ -22,7 +22,10 @@ use vaultemort::{
 
 use crate::{
     repositories::agent::{self, Agents},
-    utils::{admin_auth::SignedAdminRequest, validation, vaultemort_adapter},
+    utils::{
+        admin_auth::{self, SignedAdminRequest},
+        validation, vaultemort_adapter,
+    },
     utils::{api_error::ApiError, app_state::AppState},
 };
 
@@ -209,12 +212,11 @@ pub(crate) fn sign_admin_auth(token: &str, action: &str, payload: &str) -> Strin
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_secs();
-    let message = format!("hogvaults:v1:{action}:{vault_id}:{timestamp}:{payload}");
+    let message = admin_auth::signing_message(action, &root, &topic, &vault_id, timestamp, payload);
     let record = identity::sign_for_member(&member, message.as_bytes());
 
     serde_json::to_string(&SignedAdminRequest {
         root,
-        peers: Vec::new(),
         topic,
         vault_id,
         action: action.to_owned(),

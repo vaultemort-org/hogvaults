@@ -53,7 +53,6 @@ struct GeneratedMember {
 #[derive(Serialize)]
 struct SignedAdminRequest {
     root: String,
-    peers: Vec<String>,
     topic: String,
     vault_id: String,
     action: String,
@@ -76,7 +75,7 @@ enum ChangeOperation {
 
 #[wasm_bindgen]
 pub async fn fetch_vault(token: String, peer_ids_json: String) -> Result<String, JsValue> {
-    let result = fetch_vault_inner(token, peer_ids_json).await;
+    let result = read_vault_snapshot(token, peer_ids_json).await;
     to_js_json(result)
 }
 
@@ -88,7 +87,7 @@ pub async fn publish_changes(
     expected_version: u64,
     operations_json: String,
 ) -> Result<String, JsValue> {
-    let result = publish_changes_inner(
+    let result = publish_operations(
         token,
         peer_ids_json,
         expected_admins_version,
@@ -106,7 +105,7 @@ pub async fn generate_member(
     peer_with_persistent_nodes: bool,
     persistent_node_ids_json: String,
 ) -> Result<String, JsValue> {
-    let result = generate_member_inner(
+    let result = issue_member(
         token,
         peer_with_admin,
         peer_with_persistent_nodes,
@@ -122,12 +121,12 @@ pub fn sign_admin_request(
     action: String,
     payload: String,
 ) -> Result<String, JsValue> {
-    let result = sign_admin_request_inner(&token, action, payload);
+    let result = build_signed_admin_request(&token, action, payload);
     to_js_json(result)
 }
 
 // support
-async fn fetch_vault_inner(token: String, peer_ids_json: String) -> Result<VaultSnapshot, WasmError> {
+async fn read_vault_snapshot(token: String, peer_ids_json: String) -> Result<VaultSnapshot, WasmError> {
     let member = parse_token(&token)?;
     let peers = parse_peer_addrs(&peer_ids_json)?;
     let replica = sync_replica(&token, peers).await?;
@@ -181,14 +180,14 @@ async fn fetch_vault_inner(token: String, peer_ids_json: String) -> Result<Vault
     })
 }
 
-async fn publish_changes_inner(
+async fn publish_operations(
     token: String,
     peer_ids_json: String,
     expected_admins_version: u64,
     expected_version: u64,
     operations_json: String,
 ) -> Result<PublishedVault, WasmError> {
-    parse_token(&token)?;
+    let _member = parse_token(&token)?;
 
     let changes: Vec<ChangeOperation> = serde_json::from_str(&operations_json)
         .map_err(|error| bad_request(format!("Invalid operations payload: {error}")))?;
@@ -239,7 +238,7 @@ async fn publish_changes_inner(
     })
 }
 
-async fn generate_member_inner(
+async fn issue_member(
     token: String,
     peer_with_admin: bool,
     peer_with_persistent_nodes: bool,
@@ -258,14 +257,7 @@ async fn generate_member_inner(
         peer_ids.extend(node_ids);
     }
 
-    let mut peers = Vec::with_capacity(peer_ids.len());
-    for peer_id in peer_ids {
-        let id = peer_id
-            .parse::<EndpointId>()
-            .map_err(|error| bad_request(format!("Invalid peer ID {peer_id}: {error}")))?;
-        peers.push(EndpointAddr::new(id));
-    }
-
+    let peers = to_endpoint_addrs(&peer_ids)?;
     let network = NetworkConfig {
         peers,
         ..NetworkConfig::default()
@@ -286,27 +278,25 @@ async fn generate_member_inner(
     })
 }
 
-fn sign_admin_request_inner(
+fn build_signed_admin_request(
     token: &str,
     action: String,
     payload: String,
 ) -> Result<SignedAdminRequest, WasmError> {
     let member = parse_token(token)?;
     let root = token_root(token).to_owned();
-    let peers = token_peer_ids(token);
     let topic = token_topic(token).to_owned();
     let vault_id = identity::vault_id(&member);
     let timestamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_secs())
-        .unwrap_or(0);
+        .map_err(|error| internal_error(format!("System clock error: {error}")))?
+        .as_secs();
 
-    let message = format!("hogvaults:v1:{action}:{vault_id}:{timestamp}:{payload}");
+    let message = format!("hogvaults:v1:{action}:{root}:{topic}:{vault_id}:{timestamp}:{payload}");
     let record = identity::sign_for_member(&member, message.as_bytes());
 
     Ok(SignedAdminRequest {
         root,
-        peers,
         topic,
         vault_id,
         action,
@@ -333,12 +323,9 @@ async fn sync_replica(token: &str, peers: Vec<EndpointAddr>) -> Result<Storage, 
     })
     .await
     .map_err(|error| match error {
-        UsecaseError::Failure(_) => WasmError {
-            status: 500,
-            code: "error",
-            message: "No vault peer confirmed the sync. Make sure a vault node is online."
-                .to_owned(),
-        },
+        UsecaseError::Failure(_) => internal_error(
+            "No vault peer confirmed the sync. Make sure a vault node is online.".to_owned(),
+        ),
         other => map_usecase_error(other),
     })?;
 
@@ -373,7 +360,10 @@ fn parse_token(token: &str) -> Result<vaultemort::Member, WasmError> {
 fn parse_peer_addrs(peer_ids_json: &str) -> Result<Vec<EndpointAddr>, WasmError> {
     let peer_ids: Vec<String> = serde_json::from_str(peer_ids_json)
         .map_err(|error| bad_request(format!("Invalid peer IDs: {error}")))?;
+    to_endpoint_addrs(&peer_ids)
+}
 
+fn to_endpoint_addrs(peer_ids: &[String]) -> Result<Vec<EndpointAddr>, WasmError> {
     let mut peers = Vec::with_capacity(peer_ids.len());
     for peer_id in peer_ids {
         let id = peer_id
@@ -419,19 +409,12 @@ fn map_usecase_error(error: UsecaseError) -> WasmError {
             }
 
             if let Some(PublishError::Unconfirmed { .. }) = source.downcast_ref() {
-                return WasmError {
-                    status: 500,
-                    code: "internal_error",
-                    message: "No peer confirmed the revision. Reload to check before retrying."
-                        .to_owned(),
-                };
+                return internal_error(
+                    "No peer confirmed the revision. Reload to check before retrying.".to_owned(),
+                );
             }
 
-            WasmError {
-                status: 500,
-                code: "error",
-                message: source.to_string(),
-            }
+            internal_error(source.to_string())
         }
     }
 }
@@ -449,6 +432,14 @@ fn unauthorized(message: &str) -> WasmError {
         status: 401,
         code: "unauthorized",
         message: message.to_owned(),
+    }
+}
+
+fn internal_error(message: String) -> WasmError {
+    WasmError {
+        status: 500,
+        code: "internal_error",
+        message,
     }
 }
 

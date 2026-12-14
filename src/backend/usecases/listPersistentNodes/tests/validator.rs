@@ -9,6 +9,7 @@ mod when_validating_auth {
         create_vault(&volume).await;
         let peer = serve(&mut volume).await;
         let worker = member(&volume).await;
+        persistent_node::write(&volume.path, &worker.id, &worker.token).unwrap();
 
         let missing = rejection(
             list_persistent_nodes_usecase(RawParams {

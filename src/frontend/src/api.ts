@@ -87,21 +87,26 @@ function toWasmClientError(error: unknown): ApiClientError {
     return error;
   }
 
-  const raw = typeof error === "string" ? error : error instanceof Error ? error.message : String(error);
+  let raw: string;
+  if (typeof error === "string") {
+    raw = error;
+  } else if (error instanceof Error) {
+    raw = error.message;
+  } else {
+    raw = String(error);
+  }
+
   try {
     const parsed = JSON.parse(raw) as { status?: number; code?: string; message?: string };
     if (typeof parsed.message === "string") {
-      return new ApiClientError(
-        typeof parsed.status === "number" ? parsed.status : 500,
-        typeof parsed.code === "string" ? parsed.code : "error",
-        parsed.message,
-      );
+      const status = typeof parsed.status === "number" ? parsed.status : 500;
+      const code = typeof parsed.code === "string" ? parsed.code : "internal_error";
+      return new ApiClientError(status, code, parsed.message);
     }
   } catch {
-    // Non-JSON runtime error.
   }
 
-  return new ApiClientError(500, "error", raw || "Operation failed.");
+  return new ApiClientError(500, "internal_error", raw || "Operation failed.");
 }
 
 async function signedNodeRequest<T>(
@@ -159,8 +164,6 @@ async function signedNodeRequest<T>(
 }
 
 export async function fetchVault(token: string): Promise<VaultData> {
-  await ensureWasm();
-
   const persistentNodeIds = await signedNodeRequest<string[]>(
     "/api/nodes",
     token,
@@ -185,7 +188,7 @@ export async function publishChanges(
   expectedAdminsVersion: number,
   expectedVersion: number,
   queue: QueuedChange[],
-  persistentNodeIds: string[] = [],
+  persistentNodeIds: string[],
 ): Promise<PublishResult> {
   await ensureWasm();
 
@@ -218,7 +221,7 @@ export async function publishChanges(
 export async function generateMember(
   token: string,
   options: GenerateMemberOptions,
-  persistentNodeIds: string[] = [],
+  persistentNodeIds: string[],
 ): Promise<GeneratedMember> {
   await ensureWasm();
 

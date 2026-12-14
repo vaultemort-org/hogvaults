@@ -13,8 +13,9 @@ mod when_listing_ids_in_vault {
         let other_node = member(&other_volume).await;
         write(&volume.path, &other_node.id, &other_node.token).unwrap();
 
+        let root = validation::token_root(&volume.root_token);
         let topic = validation::token_topic(&volume.root_token);
-        let ids = ids_in_vault(&volume.path, topic).unwrap();
+        let ids = ids_in_vault(&volume.path, root, topic).unwrap();
 
         assert_eq!(ids, vec![node.id]);
     }

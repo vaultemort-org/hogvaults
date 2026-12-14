@@ -7,10 +7,10 @@ FROM rust:1-bookworm AS builder-wasm
 WORKDIR /usr/app
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends clang curl \
+ && apt-get install -y --no-install-recommends clang \
  && rm -rf /var/lib/apt/lists/* \
  && rustup target add wasm32-unknown-unknown \
- && curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
+ && cargo install wasm-pack --locked --version 0.13.1
 
 COPY vendor/vaultemort ./vendor/vaultemort
 COPY src/wasm ./src/wasm
@@ -28,7 +28,7 @@ RUN pnpm install --frozen-lockfile
 
 COPY src/frontend ./
 COPY --from=builder-wasm /usr/app/src/frontend/src/wasm ./src/wasm
-RUN NODE_OPTIONS=--max-old-space-size=6144 pnpm run build
+RUN pnpm run build
 
 #
 # Throw-away backend build stage

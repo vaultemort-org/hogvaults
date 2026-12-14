@@ -9,6 +9,7 @@ pub struct RawParams {
 }
 
 pub(super) struct Params {
+    pub root: String,
     pub topic: String,
     pub volume_path: PathBuf,
     pub agents: Agents,
@@ -28,12 +29,14 @@ pub(super) async fn parse_params(raw_params: RawParams) -> Result<Params, ApiErr
     vault::require_admin(&replica, &verified.sync_token, &verified.signer).await?;
 
     validation::member_id(&member_id)?;
-    let node_ids = persistent_node::ids_in_vault(&raw_params.volume_path, &verified.topic)?;
+    let node_ids =
+        persistent_node::ids_in_vault(&raw_params.volume_path, &verified.root, &verified.topic)?;
     if !node_ids.contains(&member_id) {
         return Err(ApiError::BadRequest("Unknown persistent node.".to_owned()));
     }
 
     Ok(Params {
+        root: verified.root,
         topic: verified.topic,
         volume_path: raw_params.volume_path,
         agents: raw_params.agents,

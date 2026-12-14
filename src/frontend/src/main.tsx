@@ -1,685 +1,1078 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import {
-  jsonRequest,
-  parseSecretJson,
-  vaultRequest,
-  type SecretField,
-} from "./vault";
+  ApiClientError,
+  deletePersistentNode,
+  errorMessage,
+  generateMember,
+  isValidDirectoryPath,
+  isValidSecretPath,
+  isValidSegment,
+  publishChanges,
+  replayQueue,
+  shortId,
+  splitSecretPath,
+  fetchVault,
+  formatTimestamp,
+  type EffectiveVault,
+  type GeneratedMember,
+  type QueuedChange,
+  type QueuedChangeInput,
+  type VaultData,
+} from "./api";
+import { GuidesView } from "./GuidesView";
+import { MembersView } from "./MembersView";
+import { QueueSidebar, celebrationDurationMs, describeChange } from "./QueueSidebar";
+import { SecretsView } from "./SecretsView";
 import "./styles.css";
-import { Usage } from "./Usage";
-import { LanguageProvider, useTranslation } from "./i18n";
 
-const VAULT_LOOKUP_BATCH_SIZE = 8;
-const USAGE_ACCESSORS_PER_REQUEST = 100;
+type Tab = "secrets" | "members" | "guides";
 
-type AppToken = {
-  accessor: string;
-  display_name: string;
-  creation_time: number;
-  expire_time: string | null;
-  period?: number;
-};
+type ModalKind = "create-secret" | "generate-member" | "grant-member" | "remove-node" | "approve" | null;
+type Toast = { id: number; kind: "success" | "error"; message: string; createdAt: number };
 
-type UsageEvent = {
-  time: string;
-  operation: string;
-  path: string;
-  outcome: "success" | "denied" | "error";
-};
+const workspaceTabs: ReadonlyArray<[Tab, string]> = [
+  ["secrets", "Secrets"],
+  ["members", "Members"],
+  ["guides", "Guides"],
+];
+const publicTabs: ReadonlyArray<[Tab, string]> = [["secrets", "Sign In"], ["guides", "Guides"]];
 
-type TokenUsage = {
-  last_used: string | null;
-  events: UsageEvent[];
-  has_more: boolean;
-};
+const MODAL_FADE_MS = 150;
+const TOAST_DURATION_MS = 8000;
 
-type UsageResponse = {
-  tokens: Record<string, TokenUsage>;
-  scan_truncated: boolean;
-  oldest_scanned_at: string | null;
-  event_limit: number;
-};
+const THEME_OVERRIDE_KEY = "hogvaults-theme-override";
+const prefersDark = window.matchMedia("(prefers-color-scheme: dark)");
 
-function Modal({ title, onClose, children, busy }: {
+function systemTheme(): "light" | "dark" {
+  if (prefersDark.matches) return "dark";
+  return "light";
+}
+
+function initialTheme() {
+  const saved = localStorage.getItem(THEME_OVERRIDE_KEY);
+  if (saved === "light" || saved === "dark") return saved;
+  return systemTheme();
+}
+
+function normalizeDirectoryPath(raw: string): string {
+  let path = raw.trim();
+  if (!path) {
+    return "/";
+  }
+  if (!path.startsWith("/")) {
+    path = `/${path}`;
+  }
+  if (!path.endsWith("/")) {
+    path = `${path}/`;
+  }
+  return path;
+}
+
+function Modal({
+  title,
+  onClose,
+  children,
+  notifications,
+  busy,
+  closing,
+}: {
   title: string;
   onClose: () => void;
   children: ReactNode;
+  notifications: ReactNode;
   busy: boolean;
+  closing: boolean;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const { t } = useTranslation();
+  const dialogRef = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
-    dialog.current?.showModal();
+    const dialog = dialogRef.current;
+    if (dialog && !dialog.open) {
+      dialog.showModal();
+    }
   }, []);
 
   return (
-    <dialog ref={dialog} className="modal" aria-labelledby="modal-title"
+    <dialog
+      ref={dialogRef}
+      className={closing ? "modal closing" : "modal"}
+      inert={closing}
+      closedby={busy ? "none" : "closerequest"}
+      aria-labelledby="modal-title"
       onCancel={(event) => {
         event.preventDefault();
-        if (!busy) onClose();
-      }}>
-      <div className="toolbar">
+        if (!busy) {
+          onClose();
+        }
+      }}
+    >
+      <div className="modal-header">
         <h2 id="modal-title">{title}</h2>
-        <button aria-label={t("Close dialog")} disabled={busy} onClick={onClose}>×</button>
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label="Close Dialog"
+          disabled={busy}
+          onClick={onClose}
+        >
+          ×
+        </button>
       </div>
       {children}
+      {notifications}
     </dialog>
   );
 }
 
-function Hogvaults() {
-  const { language, setLanguage, t } = useTranslation();
-  const [theme, setTheme] = useState<"light" | "dark">(() => {
-    const savedTheme = localStorage.getItem("hogvaults-theme");
-    if (savedTheme === "light" || savedTheme === "dark") return savedTheme;
-    if (window.matchMedia("(prefers-color-scheme: dark)").matches) return "dark";
-    return "light";
-  });
-  const [showGuide, setShowGuide] = useState(window.location.hash === "#/usage");
-  const [session, setSession] = useState("");
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
-  const [sealStatus, setSealStatus] = useState("Checking Vault…");
-  const [apps, setApps] = useState<string[]>([]);
-  const [appNames, setAppNames] = useState<Record<string, string>>({});
-  const [app, setApp] = useState("");
-  const [fields, setFields] = useState<SecretField[]>([]);
-  const [version, setVersion] = useState<number | null>(null);
-  const [savedFields, setSavedFields] = useState<SecretField[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [editorReady, setEditorReady] = useState(false);
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-  const [filter, setFilter] = useState("");
-  const [newApp, setNewApp] = useState("");
-  const [showValues, setShowValues] = useState(false);
-  const [modal, setModal] = useState<"app" | "rename" | "token" | "history" | null>(null);
-  const [tokenHours, setTokenHours] = useState("24");
-  const [tokenName, setTokenName] = useState("");
-  const [createdToken, setCreatedToken] = useState("");
-  const [tokens, setTokens] = useState<AppToken[]>([]);
-  const [tokensLoading, setTokensLoading] = useState(false);
-  const [tokensError, setTokensError] = useState("");
-  const [usage, setUsage] = useState<Record<string, TokenUsage>>({});
-  const [usageLoading, setUsageLoading] = useState(false);
-  const [usageError, setUsageError] = useState("");
-  const [usageTruncated, setUsageTruncated] = useState(false);
-  const [historyToken, setHistoryToken] = useState<AppToken | null>(null);
-  const tokenRequest = useRef(0);
+function TimedToast({ toast, onDismiss }: { toast: Toast; onDismiss: () => void }) {
+  // Opening or closing a native dialog remounts the toast in a different layer.
+  const [elapsed] = useState(() => performance.now() - toast.createdAt);
 
-  const appLabel = appNames[app] || app;
-  const dirty = JSON.stringify(fields) !== JSON.stringify(savedFields);
+  return (
+    <div className={`toast ${toast.kind}`}>
+      <span>{toast.message}</span>
+      <button type="button" className="icon-btn" aria-label="Dismiss Notification" onClick={onDismiss}>
+        ×
+      </button>
+      <div
+        className="toast-timer"
+        style={{ animationDuration: `${TOAST_DURATION_MS}ms`, animationDelay: `-${elapsed}ms` }}
+      />
+    </div>
+  );
+}
+
+function HogvaultsApp() {
+  const [theme, setTheme] = useState<"light" | "dark">(initialTheme);
+  const [token, setToken] = useState("");
+  const [tokenInput, setTokenInput] = useState("");
+  const [tab, setTab] = useState<Tab>("secrets");
+  const [vault, setVault] = useState<VaultData | null>(null);
+  const [isStale, setIsStale] = useState(false);
+  const [queue, setQueue] = useState<QueuedChange[]>([]);
+  const [search, setSearch] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [isPublishing, setIsPublishing] = useState(false);
+  const [celebratingUids, setCelebratingUids] = useState<ReadonlySet<string>>(new Set());
+  const [modal, setModal] = useState<ModalKind>(null);
+  const [shownModal, setShownModal] = useState<ModalKind>(null);
+  const [toasts, setToasts] = useState<Toast[]>([]);
+
+  const [createPath, setCreatePath] = useState("/");
+  const [createName, setCreateName] = useState("");
+  const [createValue, setCreateValue] = useState("");
+
+  const [genLabel, setGenLabel] = useState("");
+  const [genPath, setGenPath] = useState("");
+  const [genPersistent, setGenPersistent] = useState(false);
+  const [genPeerWithAdmin, setGenPeerWithAdmin] = useState(false);
+  const [genPeerWithNodes, setGenPeerWithNodes] = useState(false);
+  const [generatedMember, setGeneratedMember] = useState<GeneratedMember | null>(null);
+
+  const [nodeToRemove, setNodeToRemove] = useState("");
+  const [grantPath, setGrantPath] = useState("/");
+  const [grantMemberId, setGrantMemberId] = useState("");
+
+  const toastSeq = useRef(1);
+  const changeSeq = useRef(1);
+  const sessionSeq = useRef(1);
+  const celebrateTimer = useRef<number | null>(null);
+
+  const pushToast = useCallback((kind: "success" | "error", message: string) => {
+    const id = toastSeq.current++;
+    const createdAt = performance.now();
+    setToasts((prev) => [...prev, { id, kind, message, createdAt }]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((item) => item.id !== id));
+    }, TOAST_DURATION_MS);
+  }, []);
+
+  useEffect(() => {
+    if (modal) {
+      setShownModal(modal);
+      return;
+    }
+
+    const timer = window.setTimeout(() => setShownModal(null), MODAL_FADE_MS);
+    return () => window.clearTimeout(timer);
+  }, [modal]);
+
+  useEffect(() => {
+    function followSystemTheme() {
+      localStorage.removeItem(THEME_OVERRIDE_KEY);
+      setTheme(systemTheme());
+    }
+
+    prefersDark.addEventListener("change", followSystemTheme);
+    return () => prefersDark.removeEventListener("change", followSystemTheme);
+  }, []);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    localStorage.setItem("hogvaults-theme", theme);
+    if (theme === systemTheme()) {
+      localStorage.removeItem(THEME_OVERRIDE_KEY);
+    } else {
+      localStorage.setItem(THEME_OVERRIDE_KEY, theme);
+    }
   }, [theme]);
 
-  useEffect(() => {
-    function navigate() {
-      if (window.location.hash === "#main") return;
-      setShowGuide(window.location.hash === "#/usage");
+  const effective = useMemo<EffectiveVault>(() => {
+    if (!vault) {
+      return { secrets: {}, secretStates: {}, members: {}, memberStates: {}, labels: {} };
     }
-    window.addEventListener("hashchange", navigate);
-    return () => window.removeEventListener("hashchange", navigate);
-  }, []);
+    return replayQueue(vault.secrets, vault.members, vault.labels, queue);
+  }, [vault, queue]);
 
-  useEffect(() => {
-    if (!notice) return;
-    const timeout = window.setTimeout(() => setNotice(""), 6000);
-    return () => window.clearTimeout(timeout);
-  }, [notice]);
+  const existingPaths = useMemo(() => {
+    const set = new Set<string>(["/"]);
+    for (const fullPath of Object.keys(effective.secrets)) {
+      set.add(splitSecretPath(fullPath).directoryPath);
+    }
+    for (const path of Object.keys(effective.members)) {
+      set.add(path);
+    }
+    return Array.from(set).sort();
+  }, [effective]);
 
-  useEffect(() => {
-    document.cookie = "hogvaults_session=; Path=/; Max-Age=0; SameSite=Strict";
-  }, []);
-
-  useEffect(() => {
-    vaultRequest("status")
-      .then((status) => {
-        if (!status.initialized) setSealStatus("Private Vault initialization required.");
-        else if (status.sealed) setSealStatus("Vault is sealed. Unseal through the private operator connection.");
-        else setSealStatus("");
-      })
-      .catch(() => setSealStatus("Vault is unavailable"));
-  }, [session]);
-
-  useEffect(() => {
-    if (!session || !app) return;
-    const controller = new AbortController();
-    setLoading(true);
-    setEditorReady(false);
-    setFields([]);
-    setVersion(null);
-    setError("");
-    setShowValues(false);
-    setSavedFields([]);
-
-    async function loadSecrets() {
-      try {
-        const secret = await vaultRequest(`secrets/${app}`, session, {
-          signal: controller.signal,
-        });
-        const loadedFields = parseSecretJson(JSON.stringify(secret.data.data));
-        setFields(loadedFields);
-        setSavedFields(loadedFields);
-        setVersion(secret.data.metadata.version);
-        setEditorReady(true);
-      } catch (cause) {
-        if (controller.signal.aborted) return;
-        setError(String(cause));
-      } finally {
-        if (!controller.signal.aborted) setLoading(false);
+  const knownMemberIds = useMemo(() => {
+    const set = new Set<string>(Object.keys(effective.labels));
+    for (const ids of Object.values(effective.members)) {
+      for (const id of ids) {
+        set.add(id);
       }
     }
+    return Array.from(set).sort();
+  }, [effective]);
 
-    void loadSecrets();
-    void refreshTokens(app, session);
-
-    return () => {
-      controller.abort();
-      tokenRequest.current += 1;
-    };
-  }, [session, app]);
-
-  async function refreshApps(token: string) {
-    const response = await vaultRequest("apps", token);
-    const paths: string[] = response.apps;
-    const pathNamePairs: [string, string][] = [];
-
-    for (let offset = 0; offset < paths.length; offset += VAULT_LOOKUP_BATCH_SIZE) {
-      const batch = paths.slice(offset, offset + VAULT_LOOKUP_BATCH_SIZE);
-      const batchPairs = await Promise.all(batch.map(async (path) => {
-        const metadata = await vaultRequest(`metadata/${path}`, token);
-        const customName = metadata.data.custom_metadata?.hogvaults_name;
-        let name = path;
-        if (typeof customName === "string" && customName) name = customName;
-        return [path, name] as [string, string];
-      }));
-      pathNamePairs.push(...batchPairs);
-    }
-
-    const namesByPath = Object.fromEntries(pathNamePairs);
-    setAppNames(namesByPath);
-    setApps(paths.sort((first, second) => namesByPath[first].localeCompare(namesByPath[second])));
-  }
-
-  async function refreshTokens(selectedApp: string, token: string) {
-    const requestId = ++tokenRequest.current;
-    setTokensLoading(true);
-    setTokensError("");
-    setTokens([]);
-    setUsage({});
-    setUsageError("");
-    setUsageLoading(true);
-    setUsageTruncated(false);
-
-    try {
-      const response = await vaultRequest(`apps/${selectedApp}/tokens`, token);
-      const appTokens: AppToken[] = response.tokens;
-
-      if (requestId !== tokenRequest.current) return;
-      setTokens(appTokens.sort((first, second) => second.creation_time - first.creation_time));
-      setTokensLoading(false);
-
-      try {
-        const usageByAccessor: Record<string, TokenUsage> = {};
-        let truncated = false;
-
-        for (let offset = 0; offset < appTokens.length; offset += USAGE_ACCESSORS_PER_REQUEST) {
-          if (requestId !== tokenRequest.current) return;
-          const batch = appTokens.slice(offset, offset + USAGE_ACCESSORS_PER_REQUEST);
-          const response: UsageResponse = await jsonRequest("/api/token-usage", token, {
-            method: "POST",
-            body: JSON.stringify({ accessors: batch.map((entry) => entry.accessor) }),
-          });
-          Object.assign(usageByAccessor, response.tokens);
-          truncated ||= response.scan_truncated;
-        }
-
-        if (requestId === tokenRequest.current) {
-          setUsage(usageByAccessor);
-          setUsageTruncated(truncated);
-        }
-      } catch (cause) {
-        if (requestId === tokenRequest.current) setUsageError(String(cause));
-      }
-    } catch (cause) {
-      if (requestId === tokenRequest.current) setTokensError(String(cause));
-    } finally {
-      if (requestId === tokenRequest.current) {
-        setTokensLoading(false);
-        setUsageLoading(false);
-      }
-    }
-  }
-
-  async function login(event: FormEvent) {
+  async function handleLogin(event: FormEvent) {
     event.preventDefault();
+    const trimmed = tokenInput.trim();
+    if (!trimmed) {
+      return;
+    }
+
     setBusy(true);
-    setError("");
-
     try {
-      const response = await vaultRequest(`login/${encodeURIComponent(username).replace(/%40/g, "@")}`, "", {
-        method: "POST",
-        body: JSON.stringify({ password }),
-      });
-      const token = response.auth.client_token;
-
-      setPassword("");
-      setSession(token);
-      await refreshApps(token);
-    } catch (cause) {
-      setError(String(cause));
+      const loaded = await fetchVault(trimmed);
+      sessionSeq.current += 1;
+      setToken(trimmed);
+      setTokenInput("");
+      setVault(loaded);
+      setIsStale(false);
+      setQueue([]);
+      pushToast("success", "Signed in to Hogvaults.");
+    } catch (error) {
+      pushToast("error", errorMessage(error, "Sign in failed."));
     } finally {
       setBusy(false);
     }
   }
 
-  async function logout() {
-    if (dirty && !window.confirm(t("Discard unsaved edits and sign out?"))) return;
-    setBusy(true);
-    try {
-      await vaultRequest("session", session, { method: "DELETE" });
-    } catch {
-      setNotice(t("Signed out locally. Vault could not confirm token revocation."));
-    } finally {
-      setSession("");
-      setApp("");
-      setFields([]);
-      setApps([]);
-      setAppNames({});
-      setTokens([]);
-      closeModal();
-      setSavedFields([]);
-      setError("");
-      setBusy(false);
+  function handleLogout() {
+    sessionSeq.current += 1;
+    if (celebrateTimer.current !== null) {
+      window.clearTimeout(celebrateTimer.current);
+      celebrateTimer.current = null;
     }
-  }
-
-  function closeModal() {
+    setToken("");
+    setVault(null);
+    setIsStale(false);
+    setQueue([]);
+    setBusy(false);
+    setIsPublishing(false);
+    setCelebratingUids(new Set());
+    setSearch("");
+    setTab("secrets");
     setModal(null);
-    setCreatedToken("");
-    setTokenName("");
-    setHistoryToken(null);
-    setNewApp("");
   }
 
-  function openApp(selectedApp: string) {
-    if (dirty && !window.confirm(t("Discard unsaved edits?"))) return false;
-    setApp(selectedApp);
-    setFields([]);
-    setSavedFields([]);
-    setEditorReady(false);
-    return true;
-  }
-
-  async function createApp(event: FormEvent) {
-    event.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      const name = newApp.trim();
-      const response = await vaultRequest("apps", session, {
-        method: "POST",
-        body: JSON.stringify({ name }),
-      });
-      closeModal();
-      setApp(response.id);
-      setNotice(t("Created {name}.", { name }));
-      await refreshApps(session);
-    } catch (cause) {
-      setError(String(cause));
-    } finally {
-      setBusy(false);
+  async function handleReloadLatest() {
+    if (!token) {
+      return;
     }
-  }
-
-  async function saveSecrets() {
-    if (!dirty || !editorReady || busy) return;
-    if (!window.confirm(t("Save changes to {name}? This replaces its current set of secrets.", { name: appLabel }))) return;
+    const activeSession = sessionSeq.current;
     setBusy(true);
-    setError("");
     try {
-      const response = await vaultRequest(`secrets/${app}`, session, {
-        method: "POST",
-        body: JSON.stringify({ version, secrets: fields }),
-      });
-      setVersion(response.version);
-      setSavedFields(fields);
-      setNotice(t("Saved {name}.", { name: appLabel }));
-    } catch (cause) {
-      setError(String(cause));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function deleteApp() {
-    if (!window.confirm(t("Permanently delete {name}, including ALL version history?", { name: appLabel }))) return;
-    setBusy(true);
-    setError("");
-    try {
-      await vaultRequest(`apps/${app}`, session, { method: "DELETE" });
-      setApp("");
-      setFields([]);
-      setTokens([]);
-      setSavedFields([]);
-      setNotice(t("Deleted {name}.", { name: appLabel }));
-      await refreshApps(session);
-    } catch (cause) {
-      setError(String(cause));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function renameApp(event: FormEvent) {
-    event.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      const name = newApp.trim();
-      await vaultRequest(`apps/${app}`, session, {
-        method: "PATCH",
-        body: JSON.stringify({ name }),
-      });
-      setAppNames((current) => ({ ...current, [app]: name }));
-      closeModal();
-      setNotice(t("Renamed app to {name}.", { name }));
-      await refreshApps(session);
-    } catch (cause) {
-      setError(String(cause));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function createToken(event: FormEvent) {
-    event.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      const response = await vaultRequest(`apps/${app}/tokens`, session, {
-        method: "POST",
-        body: JSON.stringify({ name: tokenName, expiry: tokenHours }),
-      });
-      setCreatedToken(response.token);
-      if (tokenHours === "periodic") {
-        setNotice(t("Token created. Renew within {seconds} seconds to keep it active.", { seconds: response.lease_duration }));
-      } else {
-        setNotice(t("Token created. Expires in {seconds} seconds.", { seconds: response.lease_duration }));
+      const loaded = await fetchVault(token);
+      if (sessionSeq.current !== activeSession) {
+        return;
       }
-      await refreshTokens(app, session);
-    } catch (cause) {
-      setError(String(cause));
+      setVault(loaded);
+      setIsStale(false);
+      pushToast("success", `Loaded version: ${formatTimestamp(loaded.version)}.`);
+    } catch (error) {
+      if (sessionSeq.current === activeSession) {
+        pushToast("error", errorMessage(error, "Failed to reload vault."));
+      }
     } finally {
       setBusy(false);
     }
   }
 
-  async function revokeToken(accessor: string) {
+  function enqueue(change: QueuedChangeInput) {
+    const uid = `chg-${changeSeq.current++}`;
+    setQueue((prev) => [...prev, { ...change, uid }]);
+  }
+
+  function handleRemoveQueued(uid: string) {
+    setQueue((prev) => prev.filter((item) => item.uid !== uid));
+  }
+
+  function handleOpenCreateSecret(prefillPath = "/") {
+    setCreatePath(prefillPath);
+    setCreateName("");
+    setCreateValue("");
+    setModal("create-secret");
+  }
+
+  function handleCreateSecretSubmit(event: FormEvent) {
+    event.preventDefault();
+    const directoryPath = normalizeDirectoryPath(createPath);
+    const name = createName.trim();
+    const fullPath = `${directoryPath}${name}`;
+
+    if (!isValidDirectoryPath(directoryPath) || !isValidSegment(name) || !isValidSecretPath(fullPath)) {
+      pushToast("error", "Path segments may only contain letters, digits, '.', '-', and '_'.");
+      return;
+    }
+
+    const existsInVault = Boolean(vault && Object.prototype.hasOwnProperty.call(vault.secrets, fullPath));
+    let color: "add" | "update" = "add";
+    if (existsInVault) {
+      color = "update";
+    }
+
+    enqueue({
+      type: "set",
+      color,
+      path: fullPath,
+      value: createValue.replace(/[\r\n]/g, ""),
+    });
+    setModal(null);
+  }
+
+  function handleQueueSecretEdit(path: string, value: string) {
+    const existsInVault = Boolean(vault && Object.prototype.hasOwnProperty.call(vault.secrets, path));
+    let color: "add" | "update" = "add";
+    if (existsInVault) {
+      color = "update";
+    }
+
+    enqueue({
+      type: "set",
+      color,
+      path,
+      value,
+    });
+  }
+
+  function handleQueueSecretDelete(path: string) {
+    enqueue({
+      type: "delete",
+      color: "remove",
+      path,
+    });
+  }
+
+  function handleOpenGenerateMember() {
+    setGenLabel("");
+    setGenPath("");
+    setGenPersistent(false);
+    setGenPeerWithAdmin(false);
+    setGenPeerWithNodes((vault?.persistent_node_ids.length ?? 0) > 0);
+    setGeneratedMember(null);
+    setModal("generate-member");
+  }
+
+  async function handleGenerateMemberSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (busy || !token) {
+      return;
+    }
+
+    const rawPath = genPath.trim();
+    let path = "";
+    if (rawPath) {
+      path = normalizeDirectoryPath(rawPath);
+    }
+
+    if (path && !isValidDirectoryPath(path)) {
+      pushToast("error", "Invalid path.");
+      return;
+    }
+
+    const activeSession = sessionSeq.current;
     setBusy(true);
-    setError("");
     try {
-      await vaultRequest(`apps/${app}/tokens/${accessor}`, session, { method: "DELETE" });
-      setNotice(t("Token revoked."));
-      await refreshTokens(app, session);
-    } catch (cause) {
-      setError(String(cause));
+      const member = await generateMember(token, {
+        persistent: genPersistent,
+        peerWithAdmin: genPeerWithAdmin,
+        peerWithPersistentNodes: genPeerWithNodes,
+      });
+      if (sessionSeq.current !== activeSession) {
+        return;
+      }
+      setGeneratedMember(member);
+      if (member.persistent) {
+        setVault((prev) => (prev ? { ...prev, persistent_node_ids: [...prev.persistent_node_ids, member.id] } : prev));
+      }
+      if (path) {
+        enqueue({
+          type: "add_member",
+          color: "add",
+          path,
+          id: member.id,
+        });
+      }
+      if (member.persistent) {
+        pushToast("success", "Persistent node started. It receives the vault on your next reload or publish.");
+      } else {
+        pushToast("success", "Member token generated. Copy it before closing.");
+      }
+      if (genLabel.trim()) {
+        handleQueueLabel(member.id, genLabel.trim());
+      }
+    } catch (error) {
+      if (sessionSeq.current === activeSession) {
+        pushToast("error", errorMessage(error, "Failed to generate member."));
+      }
     } finally {
       setBusy(false);
     }
   }
 
-  function updateField(index: number, changes: Partial<SecretField>) {
-    setFields((current) => current.map((field, position) => {
-      if (position === index) return { ...field, ...changes };
-      return field;
-    }));
+  function handleOpenGrantMember(prefillPath = "/") {
+    setGrantPath(prefillPath);
+    setGrantMemberId("");
+    setModal("grant-member");
   }
 
-  const visibleApps = apps.filter((path) => (appNames[path] || path).includes(filter));
-  const selectedUsage = historyToken && usage[historyToken.accessor];
+  function handleGrantMemberSubmit(event: FormEvent) {
+    event.preventDefault();
+    const path = normalizeDirectoryPath(grantPath);
+    const id = grantMemberId.trim().toLowerCase();
+
+    if (!isValidDirectoryPath(path)) {
+      pushToast("error", "Invalid path.");
+      return;
+    }
+    if (!/^[0-9a-f]{64}$/.test(id)) {
+      pushToast("error", "Member ID must be a 64-character lowercase hex node ID.");
+      return;
+    }
+
+    enqueue({
+      type: "add_member",
+      color: "add",
+      path,
+      id,
+    });
+    setModal(null);
+  }
+
+  function handleQueueRevokeMember(path: string, id: string) {
+    enqueue({
+      type: "remove_member",
+      color: "remove",
+      path,
+      id,
+    });
+  }
+
+  function handleQueueLabel(id: string, label: string) {
+    if (label === (effective.labels[id] ?? "")) return;
+    if (label) {
+      enqueue({ type: "set_label", color: "update", id, label });
+    } else {
+      enqueue({ type: "remove_label", color: "update", id });
+    }
+  }
+
+  async function handleRemoveNode(event: FormEvent) {
+    event.preventDefault();
+    if (!token || busy) {
+      return;
+    }
+    const activeSession = sessionSeq.current;
+    setBusy(true);
+    try {
+      const persistentNodeIds = await deletePersistentNode(token, nodeToRemove);
+      if (sessionSeq.current !== activeSession) {
+        return;
+      }
+      setVault((prev) => (prev ? { ...prev, persistent_node_ids: persistentNodeIds } : prev));
+      setModal(null);
+      pushToast("success", "Persistent node removed from this server.");
+    } catch (error) {
+      if (sessionSeq.current === activeSession) {
+        pushToast("error", errorMessage(error, "Failed to remove the persistent node."));
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleConfirmPublish() {
+    if (busy || !token || !vault || queue.length === 0) {
+      return;
+    }
+
+    const activeSession = sessionSeq.current;
+    const publishedUids = new Set(queue.map((item) => item.uid));
+    const changeCount = queue.length;
+    setBusy(true);
+    setIsPublishing(true);
+    let published;
+    try {
+      published = await publishChanges(
+        token,
+        vault.admins_version,
+        vault.version,
+        queue,
+      );
+    } catch (error) {
+      if (sessionSeq.current !== activeSession) {
+        return;
+      }
+      if (error instanceof ApiClientError && error.status === 409) {
+        setModal(null);
+        setIsStale(true);
+        pushToast("error", error.message);
+      } else {
+        pushToast("error", errorMessage(error, "Publish failed."));
+      }
+      setBusy(false);
+      setIsPublishing(false);
+      return;
+    }
+
+    if (sessionSeq.current !== activeSession) {
+      return;
+    }
+
+    setIsPublishing(false);
+    const nextVault = await fetchVault(token).catch(() => null);
+    if (sessionSeq.current !== activeSession) {
+      return;
+    }
+
+    setModal(null);
+    setCelebratingUids(publishedUids);
+
+    celebrateTimer.current = window.setTimeout(() => {
+      celebrateTimer.current = null;
+      setQueue((prev) => prev.filter((item) => !publishedUids.has(item.uid)));
+      setCelebratingUids(new Set());
+      setBusy(false);
+      if (nextVault) {
+        setVault(nextVault);
+        const changes = changeCount === 1 ? "1 change" : `${changeCount} changes`;
+        pushToast("success", `Published version: ${formatTimestamp(published.version)} (${changes}).`);
+      } else {
+        pushToast(
+          "error",
+          `Published version: ${formatTimestamp(published.version)}, but reloading the vault failed. Click Reload Vault from Peers.`,
+        );
+      }
+    }, celebrationDurationMs(changeCount));
+  }
+
+  function handleCopy(label: string, text: string) {
+    void navigator.clipboard.writeText(text).then(
+      () => pushToast("success", `Copied ${label}.`),
+      () => pushToast("error", "Clipboard access denied."),
+    );
+  }
+
   const notifications = (
-    <div className="toasts" aria-label={t("Notifications")}>
-      {error && <div role="alert" className="toast error">
-        <span>{t(error)}</span><button aria-label={t("Dismiss error")} onClick={() => setError("")}>×</button>
-      </div>}
-      {notice && <div role="status" className="toast">
-        <span>{notice}</span><button aria-label={t("Dismiss notification")} onClick={() => setNotice("")}>×</button>
-      </div>}
+    <div className="toasts" aria-live="polite">
+      {busy && celebratingUids.size === 0 && (
+        <div className="toast syncing">
+          <span className="sync-spinner" aria-hidden="true" />
+          <span>Syncing with vault peers… This can take a few seconds.</span>
+        </div>
+      )}
+      {toasts.map((toast) => (
+        <TimedToast
+          key={toast.id}
+          toast={toast}
+          onDismiss={() => setToasts((prev) => prev.filter((item) => item.id !== toast.id))}
+        />
+      ))}
     </div>
   );
 
+  const previewCreatePath = `${normalizeDirectoryPath(createPath)}${createName.trim()}`;
+
   return (
     <div className="shell">
-      <a className="skip-link" href="#main">{t("Skip to content")}</a>
+      <a className="skip-link" href="#main">Skip to content</a>
+
       <header className="topbar">
-        <a className="brand" href="/" onClick={(event) => {
-          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-          event.preventDefault();
-          if (!openApp("")) return;
-          window.history.pushState(null, "", "/");
-          setShowGuide(false);
-        }}>
-          <img src="/hogvaults-logo.png" alt="Hogvaults" width={216} height={48} />
-        </a>
-        <nav aria-label={t("Account")}>
-          {session && <a href="#/" aria-current={!showGuide ? "page" : undefined} onClick={() => openApp("")}>{t("Apps")}</a>}
-          {session && <a href="#/usage" aria-current={showGuide ? "page" : undefined}>{t("Usage")}</a>}
-          <select className="language-picker" aria-label={t("Language")} value={language} onChange={(event) => setLanguage(event.target.value as "en" | "ja")}>
-            <option value="en">English</option>
-            <option value="ja">日本語</option>
-          </select>
+        <div className="topbar-left">
+          <a
+            className="brand"
+            href="#/"
+            onClick={(event) => {
+              event.preventDefault();
+              setTab("secrets");
+            }}
+          >
+            <img src="/hogvaults-logo.png" alt="Hogvaults" />
+          </a>
+
+          {vault && (
+            <span className="version-badge" tabIndex={0} aria-describedby="vault-version-date">
+              <span>vault ver: {vault.version}</span>
+              <span className="version-popover" role="tooltip" id="vault-version-date">
+                {formatTimestamp(vault.version)}
+              </span>
+            </span>
+          )}
+
+          <nav className="tabs" aria-label="Workspace">
+            {(vault ? workspaceTabs : publicTabs).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                className={`tab-btn ${tab === id ? "active" : ""}`}
+                aria-current={tab === id ? "page" : undefined}
+                onClick={() => setTab(id)}
+              >
+                {label}
+              </button>
+            ))}
+          </nav>
+        </div>
+
+        <div className="topbar-right">
+          {vault && (
+            <button
+              type="button"
+              className="icon-btn"
+              title="Reload Vault from Peers"
+              aria-label="Reload Vault from Peers"
+              disabled={busy}
+              onClick={() => void handleReloadLatest()}
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                <path d="M3 3v5h5" />
+                <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+                <path d="M16 16h5v5" />
+              </svg>
+            </button>
+          )}
+
           <button
+            type="button"
             className="theme-toggle"
-            aria-label={theme === "dark" ? t("Switch to light mode") : t("Switch to dark mode")}
-            title={theme === "dark" ? t("Switch to light mode") : t("Switch to dark mode")}
+            aria-label={theme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
+            title={theme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
             onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
           >
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              {theme === "dark" ? <>
-                <circle cx="12" cy="12" r="4" />
-                <path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5" />
-              </> : <path d="M20.9 13A9 9 0 0 1 11 3.1 9 9 0 1 0 20.9 13Z" />}
+              {theme === "dark" ? (
+                <>
+                  <circle cx="12" cy="12" r="4" />
+                  <path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5" />
+                </>
+              ) : (
+                <path d="M20.9 13A9 9 0 0 1 11 3.1 9 9 0 1 0 20.9 13Z" />
+              )}
             </svg>
           </button>
-          {session && <button disabled={busy} onClick={logout}>{t("Sign out")}</button>}
-        </nav>
-      </header>
-      {!modal && notifications}
 
-      {session && showGuide ? (
-        <Usage app={app} apps={apps} names={appNames} />
-      ) : !session ? (
+          {vault && (
+            <button type="button" disabled={busy} onClick={handleLogout}>
+              Sign Out
+            </button>
+          )}
+        </div>
+      </header>
+
+      {tab === "guides" ? <GuidesView /> : !vault ? (
         <main id="main" className="login">
-          <h1>{t("Sign in to Hogvaults.")}</h1>
-          {sealStatus && <p className="muted" role="status">{t(sealStatus)}</p>}
-          <form onSubmit={login}>
-            <label>{t("Username")}<input autoComplete="username" required value={username} onChange={(event) => setUsername(event.target.value)} /></label>
-            <label>{t("Password")}<input type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} /></label>
-            <button className="primary" disabled={busy}>{busy ? t("Signing in…") : t("Open your vault")}</button>
+          <h1>Sign in to Hogvaults.</h1>
+          <p className="muted">
+            Paste your admin <code>VAULTEMORT_TOKEN</code> to decrypt, manage, and sign vault updates.
+          </p>
+          <form onSubmit={handleLogin}>
+            <label>
+              Admin Token
+              <input
+                type="password"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="<root_id>.<mesh_topic_id>.<secret_key>"
+                required
+                value={tokenInput}
+                onChange={(event) => setTokenInput(event.target.value)}
+              />
+            </label>
+            <button type="submit" className="primary" disabled={busy}>
+              {busy ? "Syncing with Peers…" : "Open Vault"}
+            </button>
           </form>
-          <p className="hint">{t("For security, your session is not saved. Reloading this page signs you out.")}</p>
+          <p className="hint">
+            Reloading signs you out.
+          </p>
         </main>
       ) : (
-        <main id="main" className="workspace">
-          {!app ? <>
-            <h1>{t("Apps")}</h1>
-            <div className="app-controls">
-              <input className="app-search" aria-label={t("Filter apps")} placeholder={t("Find an app…")} value={filter} onChange={(event) => setFilter(event.target.value)} />
-              <button className="primary" onClick={() => setModal("app")}>{t("Create app")}</button>
-            </div>
-            <div className="app-list">
-              {visibleApps.map((name) => (
-                <button className="app" key={name} onClick={() => openApp(name)}>
-                  <span>{appNames[name] || name}</span><span aria-hidden="true">→</span>
-                </button>
-              ))}
-              {apps.length === 0 && <div className="empty"><h2>{t("No apps yet.")}</h2><p className="muted"><button className="text-link" onClick={() => setModal("app")}>{t("Create an app")}</button>{t(" to start adding secrets.")}</p></div>}
-              {apps.length > 0 && visibleApps.length === 0 && <p className="muted">{t("No apps match your search.")}</p>}
-            </div>
-          </> : <>
-            <button className="back" disabled={busy} onClick={() => openApp("")}>{t("← All apps")}</button>
-            <div className="heading">
-              <div>
-                <h1>{appLabel}</h1>
-                <p className="hint">{version ? t("Version {version}", { version }) : t("Loading…")}{dirty && t(" · Unsaved changes")}</p>
-              </div>
-              <div className="actions">
-                <button disabled={busy || loading} onClick={() => {
-                  setNewApp(appLabel);
-                  setModal("rename");
-                }}>{t("Rename app")}</button>
-                <button className="primary" disabled={busy || loading || !editorReady || !dirty} onClick={saveSecrets}>{t("Save secrets")}</button>
-              </div>
-            </div>
-            <section className="card" aria-labelledby="secrets-title">
-              <div className="toolbar">
-                <h2 id="secrets-title">{t("Secrets")} <span className="muted">({fields.length})</span></h2>
-                <button disabled={loading || busy} onClick={() => setShowValues(!showValues)}>{showValues ? t("Hide values") : t("Reveal values")}</button>
-              </div>
-              {loading && <p role="status">{t("Loading secrets…")}</p>}
-              <fieldset disabled={loading || busy || !editorReady}>
-                {fields.map((field, index) => (
-                  <div className="secret-row" key={index}>
-                    <input aria-label={t("Secret {number} name", { number: index + 1 })} placeholder="API_KEY" spellCheck={false} value={field.name}
-                      onChange={(event) => updateField(index, { name: event.target.value })} />
-                    {showValues ? (
-                      <input type="text" aria-label={t("Secret {number} value", { number: index + 1 })} autoComplete="off" spellCheck={false} value={field.value}
-                        onChange={(event) => updateField(index, { value: event.target.value })} />
-                    ) : <div className="masked">••••••••••••••••</div>}
-                    <button className="remove-secret" aria-label={t("Remove secret {number}", { number: index + 1 })} onClick={() => {
-                      const name = field.name || t("secret {number}", { number: index + 1 });
-                      if (!window.confirm(t("Remove {name}? Save changes to apply the removal.", { name }))) return;
-                      setFields(fields.filter((_, position) => position !== index));
-                    }}>×</button>
-                  </div>
-                ))}
-                {!loading && fields.length === 0 && <p className="muted">{t("No secrets yet.")}</p>}
-                <button onClick={() => {
-                  setFields([...fields, { name: "", value: "" }]);
-                  setShowValues(true);
-                }}>{t("+ Add secret")}</button>
-              </fieldset>
-            </section>
-            <section className="access" aria-labelledby="tokens-title">
-              <div className="toolbar">
-                <h2 id="tokens-title">{t("Tokens")}</h2>
-                <div className="actions">
-                  <button disabled={busy || loading || !version} onClick={() => setModal("token")}>{t("Create token")}</button>
+        <main id="main" className="dashboard">
+          <div key={tab} className="dashboard-main">
+            {isStale && (
+              <div className="stale-banner" role="alert">
+                <div className="stale-banner-text">
+                  <strong>Newer vault version available</strong>
+                  <span>
+                    Another admin updated the vault while you were editing (loaded {formatTimestamp(vault.version)}).
+                    Publishing is paused until you reload. Your queued changes remain intact.
+                  </span>
+                </div>
+                <div className="stale-banner-actions">
+                  {queue.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => setQueue([])}
+                    >
+                      Clear Queue
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="primary"
+                    disabled={busy}
+                    onClick={() => void handleReloadLatest()}
+                  >
+                    Reload Latest
+                  </button>
                 </div>
               </div>
-              <p className="muted">{t("Read-only access to this app. Token values are shown only when created.")}</p>
-              {usageError && <p className="token-error" role="alert">{t("Usage history unavailable:")} {t(usageError)}</p>}
-              {usageTruncated && <p className="hint">{t("Activity covers the most recent 32 MiB of the current audit log. Older uses may not appear.")}</p>}
-              {tokensLoading ? <p role="status">{t("Loading tokens…")}</p> : tokensError ? (
-                <p role="alert" className="token-error">{t(tokensError)}</p>
-              ) : tokens.length === 0 ? <p className="hint">{t("No active tokens.")}</p> : (
-                <div className="token-table">
-                  <table>
-                    <caption className="sr-only">{t("Active tokens for {name}", { name: appLabel })}</caption>
-                    <thead><tr><th>{t("Name / accessor")}</th><th>{t("Created")}</th><th>{t("Expires / renew by")}</th><th>{t("Last used")}</th><th><span className="sr-only">{t("Actions")}</span></th></tr></thead>
-                    <tbody>{tokens.map((token) => (
-                      <tr key={token.accessor}>
-                        <td><span>{token.display_name}</span><code>{token.accessor}</code></td>
-                        <td>{new Date(token.creation_time * 1000).toLocaleString(language)}</td>
-                        <td>
-                          {token.period ? <span>{t("No fixed expiry · renewal required")}</span> : null}
-                          {token.expire_time ? <span>{new Date(token.expire_time).toLocaleString(language)}</span> : <span>{t("No expiry")}</span>}
-                        </td>
-                        <td>
-                          {usageLoading ? t("Loading…") : usageError ? t("Unavailable") : usage[token.accessor]?.last_used ? (
-                            <time dateTime={usage[token.accessor].last_used!}>{new Date(usage[token.accessor].last_used!).toLocaleString(language)}</time>
-                          ) : t("No recorded use")}
-                        </td>
-                        <td><div className="actions">
-                          <button disabled={busy || usageLoading || !!usageError} onClick={() => {
-                            setHistoryToken(token);
-                            setModal("history");
-                          }}>{t("History")}</button>
-                          <button className="danger" disabled={busy} onClick={() => void revokeToken(token.accessor)}>{t("Revoke")}</button>
-                        </div></td>
-                      </tr>
-                    ))}</tbody>
-                  </table>
-                </div>
-              )}
-            </section>
-            <div className="danger-zone">
-              <button className="danger" disabled={busy || loading} onClick={deleteApp}>{t("Delete app & all history")}</button>
-            </div>
-          </>}
+            )}
+
+            {tab === "secrets" && (
+              <SecretsView
+                secrets={effective.secrets}
+                secretStates={effective.secretStates}
+                members={vault.members}
+                labels={vault.labels}
+                search={search}
+                onSearchChange={setSearch}
+                onOpenCreate={handleOpenCreateSecret}
+                onQueueEdit={handleQueueSecretEdit}
+                onQueueDelete={handleQueueSecretDelete}
+                onCopy={handleCopy}
+              />
+            )}
+
+            {tab === "members" && (
+              <MembersView
+                sessionMemberId={vault.session_member_id}
+                savedLabels={vault.labels}
+                members={effective.members}
+                memberStates={effective.memberStates}
+                labels={effective.labels}
+                persistentNodeIds={vault.persistent_node_ids}
+                busy={busy}
+                onOpenGenerate={handleOpenGenerateMember}
+                onOpenGrant={handleOpenGrantMember}
+                onQueueRevoke={handleQueueRevokeMember}
+                onQueueLabel={handleQueueLabel}
+                onRemoveNode={(id) => {
+                  setNodeToRemove(id);
+                  setModal("remove-node");
+                }}
+                onCopy={handleCopy}
+              />
+            )}
+          </div>
+
+          <QueueSidebar
+            queue={queue}
+            labels={effective.labels}
+            stale={isStale}
+            busy={busy}
+            publishing={isPublishing}
+            celebratingUids={celebratingUids}
+            onRemove={handleRemoveQueued}
+            onClear={() => setQueue([])}
+            onApprove={() => setModal("approve")}
+          />
         </main>
       )}
 
-      {modal === "app" && <Modal title={t("Create app")} busy={busy} onClose={closeModal}>
-        <form onSubmit={createApp}>
-          <label>{t("App name")}<input autoFocus required maxLength={63} value={newApp} onChange={(event) => setNewApp(event.target.value)} /></label>
-          <p className="hint">{t("Lowercase letters, numbers, hyphens, and underscores.")}</p>
-          <button className="primary" disabled={busy}>{busy ? t("Creating…") : t("Create app")}</button>
-        </form>
-        {notifications}
-      </Modal>}
-      {modal === "rename" && <Modal title={t("Rename app")} busy={busy} onClose={closeModal}>
-        <form onSubmit={renameApp}>
-          <label>{t("App name")}<input autoFocus required maxLength={63} value={newApp} onChange={(event) => setNewApp(event.target.value)} /></label>
-          <p className="hint">{t("Changes the display name. The Vault path")} <code>apps/{app}</code>{t(", existing tokens, and secret history stay the same.")}</p>
-          <button className="primary" disabled={busy || newApp.trim() === appLabel}>{busy ? t("Renaming…") : t("Rename app")}</button>
-        </form>
-        {notifications}
-      </Modal>}
-      {modal === "token" && <Modal title={t("Create token")} busy={busy} onClose={closeModal}>
-        {createdToken ? <div className="token-result">
-          <label>{t("Copy your token now")}<textarea autoFocus readOnly rows={4} value={createdToken} onFocus={(event) => event.target.select()} /></label>
-          <p className="hint">{t("You can list and revoke this token later, but cannot retrieve its value again.")}</p>
-          <button className="primary" disabled={busy} onClick={closeModal}>{t("Done")}</button>
-        </div> : <form onSubmit={createToken}>
-          <label>{t("Name")}<input autoFocus required maxLength={128} placeholder={t("Production server")} value={tokenName} onChange={(event) => setTokenName(event.target.value)} /></label>
-          <label>{t("Lifetime")}
-            <select value={tokenHours} onChange={(event) => setTokenHours(event.target.value)}>
-              <option value="1">{t("1 hour")}</option>
-              <option value="24">{t("24 hours")}</option>
-              <option value="168">{t("7 days")}</option>
-              <option value="720">{t("30 days")}</option>
-              <option value="periodic">{t("No fixed expiry (renewable)")}</option>
-            </select>
-          </label>
-          {tokenHours === "periodic" ? (
-            <p className="hint">{t("This token can last indefinitely if your app renews it before each 24-hour lease expires using POST /v1/auth/token/renew-self. Vault may grant a shorter lease; use the returned lease duration. Vault Agent can handle renewal.")}</p>
-          ) : <p className="hint">{t("Vault may shorten the requested lifetime. The token remains valid when you sign out.")}</p>}
-          <button className="primary" disabled={busy}>{busy ? t("Creating…") : t("Create token")}</button>
-        </form>}
-        {notifications}
-      </Modal>}
-      {modal === "history" && historyToken && <Modal title={t("Token usage history")} busy={false} onClose={closeModal}>
-        <p>{historyToken.display_name}</p>
-        <p className="hint">{t("Latest 50 recorded requests, newest first. Includes successful requests, renewals, and denied attempts. Activity is a snapshot from when this app was opened.")}</p>
-        {usageTruncated && <p className="hint">{t("Only the most recent 32 MiB of the current audit file was scanned.")}</p>}
-        {selectedUsage && selectedUsage.events.length > 0 ? (
-          <ol className="usage-list">
-            {selectedUsage.events.map((event, index) => (
-              <li key={`${event.time}-${index}`}>
-                <div className="usage-heading"><time dateTime={event.time}>{new Date(event.time).toLocaleString(language)}</time><span className={`usage-outcome ${event.outcome}`}>{t(event.outcome)}</span></div>
-                <p><code>{event.operation} {event.path}</code></p>
-              </li>
-            ))}
+      {shownModal === "create-secret" && (
+        <Modal notifications={notifications} title="New Secret" busy={busy} closing={modal === null} onClose={() => setModal(null)}>
+          <form onSubmit={handleCreateSecretSubmit}>
+            <label>
+              Path
+              <input
+                list="path-suggestions"
+                placeholder="/app/"
+                spellCheck={false}
+                value={createPath}
+                onChange={(event) => setCreatePath(event.target.value)}
+              />
+              <datalist id="path-suggestions">
+                {existingPaths.map((path) => (
+                  <option key={path} value={path} />
+                ))}
+              </datalist>
+            </label>
+            <label>
+              Secret name
+              <input
+                autoFocus
+                required
+                placeholder="DATABASE_URL"
+                spellCheck={false}
+                value={createName}
+                onChange={(event) => setCreateName(event.target.value)}
+              />
+            </label>
+            <label>
+              Value
+              <input
+                type="text"
+                required
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="Single-line secret value"
+                value={createValue}
+                onChange={(event) =>
+                  setCreateValue(event.target.value.replace(/[\r\n]/g, ""))
+                }
+              />
+            </label>
+            <p className="hint">
+              Full path: <code>{previewCreatePath}</code>
+            </p>
+            <div className="modal-actions">
+              <button type="button" disabled={busy} onClick={() => setModal(null)}>Cancel</button>
+              <button type="submit" className="primary" disabled={busy}>Queue Secret</button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {shownModal === "generate-member" && (
+        <Modal notifications={notifications} title="Generate Member Token" busy={busy} closing={modal === null} onClose={() => setModal(null)}>
+          {generatedMember ? (
+            <div className="token-result">
+              <label>
+                <span className="label-row">
+                  Node ID
+                  <button
+                    type="button"
+                    className="small-btn"
+                    onClick={() => handleCopy("Node ID", generatedMember.id)}
+                  >
+                    Copy
+                  </button>
+                </span>
+                <input readOnly value={generatedMember.id} />
+              </label>
+              <label>
+                <span className="label-row">
+                  VAULTEMORT_TOKEN (shown once)
+                  <button
+                    type="button"
+                    className="small-btn"
+                    onClick={() => handleCopy("Member token", generatedMember.token)}
+                  >
+                    Copy
+                  </button>
+                </span>
+                <textarea
+                  readOnly
+                  rows={3}
+                  value={generatedMember.token}
+                  onFocus={(event) => event.target.select()}
+                />
+              </label>
+              <div className="modal-actions">
+                <button type="button" className="primary" onClick={() => setModal(null)}>
+                  Done
+                </button>
+              </div>
+            </div>
+          ) : (
+            <form onSubmit={handleGenerateMemberSubmit}>
+              <label>
+                Label (queued on generation, optional)
+                <input
+                  autoFocus
+                  maxLength={80}
+                  placeholder="Production API worker"
+                  value={genLabel}
+                  onChange={(event) => setGenLabel(event.target.value)}
+                />
+              </label>
+              <label>
+                Grant access to a path (optional — queued on confirm)
+                <input
+                  list="path-suggestions-gen"
+                  placeholder="Leave empty for no access"
+                  spellCheck={false}
+                  value={genPath}
+                  onChange={(event) => setGenPath(event.target.value)}
+                />
+                <datalist id="path-suggestions-gen">
+                  {existingPaths.map((path) => (
+                    <option key={path} value={path} />
+                  ))}
+                </datalist>
+              </label>
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={genPersistent}
+                  onChange={(event) => setGenPersistent(event.target.checked)}
+                />
+                Run a persistent node on this server
+              </label>
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={genPeerWithAdmin}
+                  onChange={(event) => setGenPeerWithAdmin(event.target.checked)}
+                />
+                Add my node ID to the token peers
+              </label>
+              {vault && vault.persistent_node_ids.length > 0 && (
+                <label className="checkbox-row">
+                  <input
+                    type="checkbox"
+                    checked={genPeerWithNodes}
+                    onChange={(event) => setGenPeerWithNodes(event.target.checked)}
+                  />
+                  Add this server's persistent nodes to the token peers
+                </label>
+              )}
+              <div className="modal-actions">
+                <button type="button" disabled={busy} onClick={() => setModal(null)}>Cancel</button>
+                <button type="submit" className="primary" disabled={busy}>
+                  {busy ? "Generating…" : "Generate Token"}
+                </button>
+              </div>
+            </form>
+          )}
+        </Modal>
+      )}
+
+      {shownModal === "grant-member" && (
+        <Modal notifications={notifications} title="Grant Access" busy={busy} closing={modal === null} onClose={() => setModal(null)}>
+          <form onSubmit={handleGrantMemberSubmit}>
+            <label>
+              Path
+              <input
+                list="path-suggestions-grant"
+                required
+                spellCheck={false}
+                value={grantPath}
+                onChange={(event) => setGrantPath(event.target.value)}
+              />
+              <datalist id="path-suggestions-grant">
+                {existingPaths.map((path) => (
+                  <option key={path} value={path} />
+                ))}
+              </datalist>
+            </label>
+            <label>
+              Member Node ID
+              <input
+                autoFocus
+                required
+                spellCheck={false}
+                placeholder="64-character hex node ID"
+                value={grantMemberId}
+                onChange={(event) => setGrantMemberId(event.target.value)}
+              />
+            </label>
+            {knownMemberIds.length > 0 && (
+              <div className="chip-picker">
+                <span className="hint">Known nodes:</span>
+                <div className="chip-list">
+                  {knownMemberIds.map((id) => (
+                    <button
+                      key={id}
+                      type="button"
+                      className="small-btn"
+                      onClick={() => setGrantMemberId(id)}
+                    >
+                      {effective.labels[id] ? `${effective.labels[id]} (${shortId(id)})` : shortId(id)}
+                      {id === vault?.session_member_id && " (this session)"}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            <div className="modal-actions">
+              <button type="button" disabled={busy} onClick={() => setModal(null)}>Cancel</button>
+              <button type="submit" className="primary" disabled={busy}>Queue Grant</button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {shownModal === "remove-node" && (
+        <Modal notifications={notifications} title="Remove Persistent Node?" busy={busy} closing={modal === null} onClose={() => setModal(null)}>
+          <form onSubmit={handleRemoveNode}>
+            <p>
+              This stops <code title={nodeToRemove}>{shortId(nodeToRemove)}</code> and permanently deletes its token and vault copy from this server.
+              Other nodes and access grants are unaffected.
+            </p>
+            <div className="modal-actions">
+              <button type="button" autoFocus disabled={busy} onClick={() => setModal(null)}>Cancel</button>
+              <button type="submit" className="remove-node-btn" disabled={busy}>
+                {busy ? "Removing…" : "Remove Node"}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {shownModal === "approve" && (
+        <Modal notifications={notifications} title="Confirm & Publish Changes" busy={busy} closing={modal === null} onClose={() => setModal(null)}>
+          <p className="muted">
+            Publish <strong>{queue.length}</strong> queued {queue.length === 1 ? "change" : "changes"} in order?
+          </p>
+          <ol className="confirm-list">
+            {queue.map((item) => {
+              const change = describeChange(item, effective.labels);
+              return (
+                <li key={item.uid} className={`confirm-item confirm-${item.color}`}>
+                  <span className="confirm-badge">{change.badge}</span>
+                  <code>{change.fullTitle}</code>
+                </li>
+              );
+            })}
           </ol>
-        ) : <p className="empty">{t("No use recorded in the available audit history.")}</p>}
-        {selectedUsage?.has_more && <p className="hint">{t("Showing the latest 50 requests. Older entries remain in the audit file.")}</p>}
-        <p className="hint">{t("History starts when auditing was enabled. Rotated files and activity before auditing are not included.")}</p>
-        <button className="primary" onClick={closeModal}>{t("Done")}</button>
-      </Modal>}
+          <div className="modal-actions">
+            <button type="button" disabled={busy} onClick={() => setModal(null)}>Cancel</button>
+            <button
+              type="button"
+              className="primary"
+              disabled={busy || isStale}
+              onClick={() => void handleConfirmPublish()}
+            >
+              {isPublishing ? "Signing & Broadcasting…" : busy ? "Syncing…" : "Confirm & Publish"}
+            </button>
+          </div>
+        </Modal>
+      )}
+
+      {!shownModal && notifications}
+
       <footer>
-        <span>{t("Made with <3 by")} <a href="https://infinition.jp/">Infinition</a></span>
-        <span>{t("© 2026–now Hogvaults™")}</span>
+        <span>Made with ♥ by <a href="https://infinition.jp/" target="_blank" rel="noopener noreferrer">Infinition.jp</a></span>
+        <span>© 2026–now Hogvaults™</span>
       </footer>
     </div>
   );
 }
 
-createRoot(document.getElementById("root")!).render(<LanguageProvider><Hogvaults /></LanguageProvider>);
+createRoot(document.getElementById("root")!).render(<HogvaultsApp />);

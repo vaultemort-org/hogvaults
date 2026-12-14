@@ -25,23 +25,22 @@ services:
             RUSTUP_HOME=/usr/local/rustup \
             PATH="/usr/local/cargo/bin:$$PATH"
 
-        # Install bitwarden cli
-        RUN npm install -g pnpm@10 @bitwarden/cli
+        RUN npm install -g pnpm@10
 
     command: bash
 
     environment:
       FLY_ACCESS_TOKEN: ${FLY_ACCESS_TOKEN:-}
-      BW_SESSION: ${BW_SESSION:-}
 
     volumes:
       - fly_config:/root/.fly
-      - bitwarden_config:/root/.config/Bitwarden CLI
       - ../../:/usr/app
+      - ./vaultemort:/usr/local/bin/vaultemort:ro
+      - vaultemort_data:/var/lib/vaultemort
       - cargo_registry:/usr/local/cargo/registry
       - cargo_target:/usr/app/target
 
-  vault:
+  state:
     build:
       context: ../..
       dockerfile: fly.Dockerfile
@@ -52,34 +51,14 @@ services:
       PERSISTENT_VOLUME_PATH: /mnt/persistent_volume
 
     ports:
-      - '127.0.0.1:8200:8000'
+      - '127.0.0.1:1337:8000'
 
     volumes:
       - persistent_volume:/mnt/persistent_volume
 
-    mem_limit: 512m
-    memswap_limit: 512m
-    stop_grace_period: 30s
-
-  ui:
-    build:
-      context: ../..
-      dockerfile: fly.Dockerfile
-
-    command: ./production-server-scripts/app-entry.sh
-    environment:
-      HOGVAULTS_APP_VAULT_ADDR: http://vault:8003
-      HOGVAULTS_APP_VAULT_AUDIT_ADDR: http://vault:8002
-
-    ports:
-      - '127.0.0.1:1337:8000'
-
-    depends_on:
-      - vault
-
 volumes:
   fly_config:
-  bitwarden_config:
   cargo_registry:
   cargo_target:
+  vaultemort_data:
   persistent_volume:

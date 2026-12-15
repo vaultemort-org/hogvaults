@@ -23,9 +23,6 @@ jobs:
           persist-credentials: false
           token: ${{ secrets.VAULTEMORT_READ_TOKEN }}
 
-      - name: Test
-        run: NO_PORT=1 ./scripts/run-dev-env-docker.sh shell bash -c 'cargo test --locked && pnpm --dir src/frontend install --frozen-lockfile && pnpm --dir src/frontend run build'
-
       - name: Deploy to Fly.io
         env:
           FLY_ACCESS_TOKEN: ${{ secrets.FLY_ACCESS_TOKEN }}

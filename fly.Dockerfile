@@ -38,7 +38,8 @@ COPY Cargo.toml Cargo.lock ./
 COPY vendor/vaultemort ./vendor/vaultemort
 COPY src/backend ./src/backend
 
-RUN cargo build --release --locked \
+RUN cargo test --release --locked \
+ && cargo build --release --locked \
  && mkdir -p dist \
  && cp target/release/hogvaults dist/
 

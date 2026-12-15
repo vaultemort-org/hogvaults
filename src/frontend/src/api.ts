@@ -1,5 +1,6 @@
 import initWasm, {
   fetch_vault as wasmFetchVault,
+  member_id as wasmMemberId,
   generate_member as wasmGenerateMember,
   publish_changes as wasmPublishChanges,
   sign_admin_request as wasmSignAdminRequest,
@@ -25,11 +26,9 @@ export type PublishResult = {
 export type GeneratedMember = {
   id: string;
   token: string;
-  persistent: boolean;
 };
 
 export type GenerateMemberOptions = {
-  persistent: boolean;
   peerWithAdmin: boolean;
   peerWithPersistentNodes: boolean;
 };
@@ -238,18 +237,42 @@ export async function generateMember(
     throw toWasmClientError(error);
   }
 
-  if (options.persistent) {
-    await signedNodeRequest("/api/nodes", token, "create_node", generated.id, {
-      method: "POST",
-      body: { token: generated.token },
-    });
-  }
-
   return {
     id: generated.id,
     token: generated.token,
-    persistent: options.persistent,
   };
+}
+
+export async function createPersistentNode(
+  token: string,
+  nodeToken: string,
+  expectedNodeId?: string,
+): Promise<string[]> {
+  await ensureWasm();
+
+  let nodeId: string;
+  try {
+    nodeId = JSON.parse(wasmMemberId(nodeToken)) as string;
+  } catch (error) {
+    throw toWasmClientError(error);
+  }
+
+  if (expectedNodeId && nodeId !== expectedNodeId) {
+    throw new ApiClientError(400, "bad_request", "The provided token does not match this member.");
+  }
+
+  const response = await signedNodeRequest<{ persistent_node_ids: string[] }>(
+    "/api/nodes",
+    token,
+    "create_node",
+    nodeId,
+    {
+      method: "POST",
+      body: { token: nodeToken },
+    },
+  );
+
+  return response.persistent_node_ids;
 }
 
 export function deletePersistentNode(token: string, nodeId: string): Promise<string[]> {

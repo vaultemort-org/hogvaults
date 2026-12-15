@@ -18,6 +18,6 @@ build_wasm="wasm-pack --log-level warn build src/wasm --target web --out-dir ../
 
 exec concurrently --kill-others --pad-prefix --names vault,backend,wasm,frontend --prefix-colors yellow,blue,magenta,green \
   "./scripts/support/run-dev-vault.sh" \
-  "nodemon --quiet --signal SIGTERM --ext rs,toml,lock --watch src/backend --watch vendor/vaultemort/src --watch vendor/vaultemort/Cargo.toml --watch Cargo.toml --watch Cargo.lock --exec 'cargo run --locked'" \
-  "nodemon --quiet --on-change-only --ext rs,toml,lock --watch src/wasm/src --watch src/wasm/Cargo.toml --watch src/wasm/Cargo.lock --watch vendor/vaultemort/src --watch vendor/vaultemort/Cargo.toml --exec '$build_wasm'" \
+  "nodemon --legacy-watch --quiet --signal SIGTERM --ext rs,toml,lock --watch src/backend --watch vendor/vaultemort/src --watch vendor/vaultemort/Cargo.toml --watch Cargo.toml --watch Cargo.lock --exec 'cargo run --locked'" \
+  "nodemon --legacy-watch --quiet --on-change-only --ext rs,toml,lock --watch src/wasm/src --watch src/wasm/Cargo.toml --watch src/wasm/Cargo.lock --watch vendor/vaultemort/src --watch vendor/vaultemort/Cargo.toml --exec '$build_wasm'" \
   "$build_wasm && pnpm --dir src/frontend dev"

@@ -2,8 +2,8 @@ name: Deploy to Fly.io (production)
 
 on:
   workflow_dispatch:
-  push:
-    branches: [master]
+  # push:
+  #   branches: [master]
 
 permissions:
   contents: read

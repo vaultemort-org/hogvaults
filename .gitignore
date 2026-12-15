@@ -7,5 +7,6 @@
 *.snap
 *.log
 .DS_Store
+.tmp/
 src/frontend/src/wasm/
 src/wasm/target/

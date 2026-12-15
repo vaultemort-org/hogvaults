@@ -40,8 +40,8 @@ services:
       - fly_config:/root/.fly
       - ../../:/usr/app
       - ./vaultemort:/usr/local/bin/vaultemort:ro
-      - vaultemort_data:/var/lib/vaultemort
-      - hogvaults_data:/var/lib/hogvaults
+      - ../../.tmp/vault/cli:/var/lib/vaultemort
+      - ../../.tmp/vault/nodes:/var/lib/hogvaults
       - cargo_registry:/usr/local/cargo/registry
       - cargo_target:/usr/app/target
       - wasm_target:/usr/app/src/wasm/target
@@ -73,6 +73,4 @@ volumes:
   wasm_pack_cache:
   frontend_node_modules:
   pnpm_store:
-  vaultemort_data:
-  hogvaults_data:
   persistent_volume:

@@ -1,7 +1,6 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { shortId, type MemberRowState } from "./api";
 import { positionRowTooltip } from "./rowTooltip";
-import { TrashIcon } from "./TrashIcon";
 
 type MembersViewProps = {
   sessionMemberId: string;
@@ -10,11 +9,13 @@ type MembersViewProps = {
   memberStates: Record<string, MemberRowState>;
   labels: Record<string, string>;
   persistentNodeIds: string[];
+  memberTokens: Record<string, string>;
   busy: boolean;
   onOpenGenerate: () => void;
-  onOpenGrant: (prefillPath?: string) => void;
+  onOpenGrant: (prefillPath?: string, prefillMemberId?: string) => void;
   onQueueRevoke: (path: string, id: string) => void;
   onQueueLabel: (id: string, label: string) => void;
+  onCreateNode: (id: string) => void;
   onRemoveNode: (id: string) => void;
   onCopy: (label: string, text: string) => void;
 };
@@ -26,18 +27,58 @@ export function MembersView({
   memberStates,
   labels,
   persistentNodeIds,
+  memberTokens,
   busy,
   onOpenGenerate,
   onOpenGrant,
   onQueueRevoke,
   onQueueLabel,
+  onCreateNode,
   onRemoveNode,
   onCopy,
 }: MembersViewProps) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [labelDraft, setLabelDraft] = useState("");
+  const [copyMenuKey, setCopyMenuKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!copyMenuKey) return;
+
+    function closeMenu(event: Event) {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest(".copy-dropdown")) return;
+      setCopyMenuKey(null);
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setCopyMenuKey(null);
+      }
+    }
+
+    window.addEventListener("pointerdown", closeMenu);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", closeMenu);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [copyMenuKey]);
 
   const paths = Object.keys(members).sort();
+  const grantedIds = new Set<string>();
+  for (const ids of Object.values(members)) {
+    for (const id of ids) {
+      grantedIds.add(id);
+    }
+  }
+
+  const noAccessIds: string[] = [];
+  for (const id of new Set([...Object.keys(memberTokens), ...Object.keys(labels)])) {
+    if (!grantedIds.has(id)) {
+      noAccessIds.push(id);
+    }
+  }
+  noAccessIds.sort();
 
   function queueLabel(id: string) {
     onQueueLabel(id, labelDraft.trim());
@@ -58,13 +99,13 @@ export function MembersView({
       >
         <button
           type="button"
-          className="icon-btn icon-danger"
+          className="small-btn danger-outline member-action-btn"
           title={hasLabel ? undefined : "Remove Persistent Node"}
           aria-label={`Remove Persistent Node ${shortId(id)}`}
           disabled={busy || hasLabel}
           onClick={() => onRemoveNode(id)}
         >
-          <TrashIcon />
+          Remove
         </button>
         {hasLabel && (
           <span role="tooltip" id={tooltipId} className="row-tooltip">
@@ -81,6 +122,7 @@ export function MembersView({
     const isEditing = editingId === key;
     const labelChanged = labels[id] !== savedLabels[id];
     const rowState = state === "unchanged" && labelChanged ? "modified" : state;
+    const isPersistent = persistentNodeIds.includes(id);
 
     return (
       <div key={key} className={`member-item state-${rowState}`}>
@@ -89,6 +131,25 @@ export function MembersView({
             <span className={label ? "member-label" : "member-label unnamed"}>
               {label || "Unlabeled node"}
             </span>
+            {isPersistent && (
+              <span
+                className="persistent-node-badge"
+                tabIndex={0}
+                aria-describedby={`persistent-node-${key}`}
+                onMouseEnter={positionRowTooltip}
+                onFocus={positionRowTooltip}
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <rect x="2" y="2" width="20" height="8" rx="2" ry="2" />
+                  <rect x="2" y="14" width="20" height="8" rx="2" ry="2" />
+                  <line x1="6" y1="6" x2="6.01" y2="6" />
+                  <line x1="6" y1="18" x2="6.01" y2="18" />
+                </svg>
+                <span role="tooltip" id={`persistent-node-${key}`} className="row-tooltip">
+                  Persisted node running on this server.
+                </span>
+              </span>
+            )}
             {isSession && <span className="hint">(this session)</span>}
             {state !== "unchanged" && (
               <span
@@ -98,25 +159,79 @@ export function MembersView({
               </span>
             )}
           </div>
-          <code className="member-id" title={id}>{shortId(id)}</code>
+          <span
+            className="member-id-wrap"
+            tabIndex={0}
+            aria-describedby={`member-id-${key}`}
+            onMouseEnter={positionRowTooltip}
+            onFocus={positionRowTooltip}
+          >
+            <code className="member-id">{shortId(id)}</code>
+            <span role="tooltip" id={`member-id-${key}`} className="row-tooltip">
+              <code>{id}</code>
+            </span>
+          </span>
         </div>
 
         <div className="secret-actions">
+          {memberTokens[id] ? (
+            <div className="copy-dropdown">
+              <button
+                type="button"
+                className="icon-btn icon-copy"
+                title="Copy Node ID or Token"
+                aria-label={`Copy ID or Token for ${shortId(id)}`}
+                aria-expanded={copyMenuKey === key}
+                aria-haspopup="menu"
+                onClick={() => setCopyMenuKey((prev) => (prev === key ? null : key))}
+              >
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                </svg>
+              </button>
+              {copyMenuKey === key && (
+                <div className="copy-menu" role="menu">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setCopyMenuKey(null);
+                      onCopy("Node ID", id);
+                    }}
+                  >
+                    Copy Node ID
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setCopyMenuKey(null);
+                      onCopy("Member token", memberTokens[id]);
+                    }}
+                  >
+                    Copy Member Token
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="icon-btn icon-copy"
+              title="Copy Full Node ID"
+              aria-label={`Copy ID ${shortId(id)}`}
+              onClick={() => onCopy("Node ID", id)}
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+              </svg>
+            </button>
+          )}
           <button
             type="button"
-            className="icon-btn"
-            title="Copy Full Node ID"
-            aria-label={`Copy ID ${shortId(id)}`}
-            onClick={() => onCopy("Node ID", id)}
-          >
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
-              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-            </svg>
-          </button>
-          <button
-            type="button"
-            className="icon-btn"
+            className="icon-btn icon-edit"
             title="Edit Label"
             aria-label={`Edit Label for ${shortId(id)}`}
             onClick={() => {
@@ -176,6 +291,20 @@ export function MembersView({
                 <path d="m6 6 12 12" />
               </svg>
             </button>
+            {!isPersistent && !isSession && Boolean(memberTokens[id]) && (
+              <button
+                type="button"
+                className="small-btn run-node-btn"
+                title="Run Persistent Node on This Server"
+                disabled={busy}
+                onClick={() => {
+                  setEditingId(null);
+                  onCreateNode(id);
+                }}
+              >
+                Run Persistent Node
+              </button>
+            )}
           </form>
         )}
       </div>
@@ -196,14 +325,24 @@ export function MembersView({
         </div>
       </div>
 
-      {persistentNodeIds.length > 0 && (
-        <div className="path-group">
-          <div className="path-group-header">
-            <div className="path-group-toggle static">
-              <span className="path-group-name">Online Persistent nodes on this server</span>
-            </div>
+      <div className="path-group">
+        <div className="path-group-header">
+          <div className="path-group-toggle static">
+            <span className="path-group-name">Online Persistent Nodes on This Server</span>
           </div>
+          <button
+            type="button"
+            className="icon-btn"
+            title="Run Persistent Node on This Server"
+            aria-label="Run Persistent Node on This Server"
+            disabled={busy}
+            onClick={() => onCreateNode("")}
+          >
+            +
+          </button>
+        </div>
 
+        {persistentNodeIds.length > 0 && (
           <div className="secret-table">
             {persistentNodeIds.map((id) => memberRow(
               id,
@@ -212,8 +351,43 @@ export function MembersView({
               removeNodeButton(id),
             ))}
           </div>
+        )}
+      </div>
+
+      <div className="path-group">
+        <div className="path-group-header">
+          <div className="path-group-toggle static">
+            <span className="path-group-name">(no access)</span>
+          </div>
+          <button
+            type="button"
+            className="icon-btn"
+            title="Generate Member Without Access"
+            aria-label="Generate Member Without Access"
+            disabled={busy}
+            onClick={onOpenGenerate}
+          >
+            +
+          </button>
         </div>
-      )}
+
+        {noAccessIds.length > 0 && (
+          <div className="secret-table">
+            {noAccessIds.map((id) => memberRow(
+              id,
+              `no-access::${id}`,
+              "unchanged",
+              <button
+                type="button"
+                className="small-btn grant-outline member-action-btn"
+                onClick={() => onOpenGrant("/", id)}
+              >
+                Grant
+              </button>,
+            ))}
+          </div>
+        )}
+      </div>
 
       {paths.length === 0 ? (
         <div className="empty-card">
@@ -254,7 +428,7 @@ export function MembersView({
                       state,
                       <button
                         type="button"
-                        className="small-btn danger-outline"
+                        className="small-btn danger-outline member-action-btn"
                         onClick={() => onQueueRevoke(path, id)}
                       >
                         Revoke

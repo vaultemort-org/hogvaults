@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type
 import { createRoot } from "react-dom/client";
 import {
   ApiClientError,
+  createPersistentNode,
   deletePersistentNode,
   errorMessage,
   generateMember,
@@ -28,8 +29,8 @@ import "./styles.css";
 
 type Tab = "secrets" | "members" | "guides";
 
-type ModalKind = "create-secret" | "generate-member" | "grant-member" | "remove-node" | "approve" | null;
-type Toast = { id: number; kind: "success" | "error"; message: string; createdAt: number };
+type ModalKind = "create-secret" | "generate-member" | "grant-member" | "create-node" | "remove-node" | "approve" | null;
+type Toast = { id: number; kind: "success" | "error"; message: string; createdAt: number; dismissing?: boolean };
 
 const workspaceTabs: ReadonlyArray<[Tab, string]> = [
   ["secrets", "Secrets"],
@@ -40,6 +41,7 @@ const publicTabs: ReadonlyArray<[Tab, string]> = [["secrets", "Sign In"], ["guid
 
 const MODAL_FADE_MS = 150;
 const TOAST_DURATION_MS = 8000;
+const TOAST_EXIT_MS = 180;
 
 const THEME_OVERRIDE_KEY = "hogvaults-theme-override";
 const prefersDark = window.matchMedia("(prefers-color-scheme: dark)");
@@ -130,7 +132,7 @@ function TimedToast({ toast, onDismiss }: { toast: Toast; onDismiss: () => void 
   const [elapsed] = useState(() => performance.now() - toast.createdAt);
 
   return (
-    <div className={`toast ${toast.kind}`}>
+    <div className={`toast ${toast.kind}${toast.dismissing ? " closing" : ""}`}>
       <span>{toast.message}</span>
       <button type="button" className="icon-btn" aria-label="Dismiss Notification" onClick={onDismiss}>
         ×
@@ -165,11 +167,13 @@ function HogvaultsApp() {
 
   const [genLabel, setGenLabel] = useState("");
   const [genPath, setGenPath] = useState("");
-  const [genPersistent, setGenPersistent] = useState(false);
   const [genPeerWithAdmin, setGenPeerWithAdmin] = useState(false);
   const [genPeerWithNodes, setGenPeerWithNodes] = useState(false);
   const [generatedMember, setGeneratedMember] = useState<GeneratedMember | null>(null);
+  const [memberTokens, setMemberTokens] = useState<Record<string, string>>({});
 
+  const [nodeToCreate, setNodeToCreate] = useState("");
+  const [nodeTokenInput, setNodeTokenInput] = useState("");
   const [nodeToRemove, setNodeToRemove] = useState("");
   const [grantPath, setGrantPath] = useState("/");
   const [grantMemberId, setGrantMemberId] = useState("");
@@ -179,14 +183,21 @@ function HogvaultsApp() {
   const sessionSeq = useRef(1);
   const celebrateTimer = useRef<number | null>(null);
 
+  const dismissToast = useCallback((id: number) => {
+    setToasts((prev) => prev.map((item) => (item.id === id ? { ...item, dismissing: true } : item)));
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((item) => item.id !== id));
+    }, TOAST_EXIT_MS);
+  }, []);
+
   const pushToast = useCallback((kind: "success" | "error", message: string) => {
     const id = toastSeq.current++;
     const createdAt = performance.now();
     setToasts((prev) => [...prev, { id, kind, message, createdAt }]);
     window.setTimeout(() => {
-      setToasts((prev) => prev.filter((item) => item.id !== id));
+      dismissToast(id);
     }, TOAST_DURATION_MS);
-  }, []);
+  }, [dismissToast]);
 
   useEffect(() => {
     if (modal) {
@@ -233,17 +244,17 @@ function HogvaultsApp() {
       set.add(path);
     }
     return Array.from(set).sort();
-  }, [effective]);
+  }, [effective, memberTokens]);
 
   const knownMemberIds = useMemo(() => {
-    const set = new Set<string>(Object.keys(effective.labels));
+    const set = new Set<string>([...Object.keys(effective.labels), ...Object.keys(memberTokens)]);
     for (const ids of Object.values(effective.members)) {
       for (const id of ids) {
         set.add(id);
       }
     }
     return Array.from(set).sort();
-  }, [effective]);
+  }, [effective, memberTokens]);
 
   async function handleLogin(event: FormEvent) {
     event.preventDefault();
@@ -261,6 +272,7 @@ function HogvaultsApp() {
       setVault(loaded);
       setIsStale(false);
       setQueue([]);
+      setMemberTokens({});
       pushToast("success", "Signed in to Hogvaults.");
     } catch (error) {
       pushToast("error", errorMessage(error, "Sign in failed."));
@@ -279,6 +291,7 @@ function HogvaultsApp() {
     setVault(null);
     setIsStale(false);
     setQueue([]);
+    setMemberTokens({});
     setBusy(false);
     setIsPublishing(false);
     setCelebratingUids(new Set());
@@ -378,7 +391,6 @@ function HogvaultsApp() {
   function handleOpenGenerateMember() {
     setGenLabel("");
     setGenPath("");
-    setGenPersistent(false);
     setGenPeerWithAdmin(false);
     setGenPeerWithNodes((vault?.persistent_node_ids.length ?? 0) > 0);
     setGeneratedMember(null);
@@ -408,7 +420,6 @@ function HogvaultsApp() {
       const member = await generateMember(
         token,
         {
-          persistent: genPersistent,
           peerWithAdmin: genPeerWithAdmin,
           peerWithPersistentNodes: genPeerWithNodes,
         },
@@ -418,9 +429,7 @@ function HogvaultsApp() {
         return;
       }
       setGeneratedMember(member);
-      if (member.persistent) {
-        setVault((prev) => (prev ? { ...prev, persistent_node_ids: [...prev.persistent_node_ids, member.id] } : prev));
-      }
+      setMemberTokens((prev) => ({ ...prev, [member.id]: member.token }));
       if (path) {
         enqueue({
           type: "add_member",
@@ -429,11 +438,7 @@ function HogvaultsApp() {
           id: member.id,
         });
       }
-      if (member.persistent) {
-        pushToast("success", "Persistent node started. It receives the vault on your next reload or publish.");
-      } else {
-        pushToast("success", "Member token generated. Copy it before closing.");
-      }
+      pushToast("success", "Member token generated. Copy it before closing.");
       if (genLabel.trim()) {
         handleQueueLabel(member.id, genLabel.trim());
       }
@@ -446,9 +451,9 @@ function HogvaultsApp() {
     }
   }
 
-  function handleOpenGrantMember(prefillPath = "/") {
+  function handleOpenGrantMember(prefillPath = "/", prefillMemberId = "") {
     setGrantPath(prefillPath);
-    setGrantMemberId("");
+    setGrantMemberId(prefillMemberId);
     setModal("grant-member");
   }
 
@@ -490,6 +495,36 @@ function HogvaultsApp() {
       enqueue({ type: "set_label", color: "update", id, label });
     } else {
       enqueue({ type: "remove_label", color: "update", id });
+    }
+  }
+
+  async function handleCreateNode(event: FormEvent) {
+    event.preventDefault();
+    const trimmedToken = nodeTokenInput.trim();
+    if (!token || busy || !trimmedToken) {
+      return;
+    }
+    const activeSession = sessionSeq.current;
+    setBusy(true);
+    try {
+      const persistentNodeIds = await createPersistentNode(token, trimmedToken, nodeToCreate || undefined);
+      if (sessionSeq.current !== activeSession) {
+        return;
+      }
+      setVault((prev) => (prev ? { ...prev, persistent_node_ids: persistentNodeIds } : prev));
+      setNodeTokenInput("");
+      setModal(null);
+      pushToast("success", "Persistent node started on this server.");
+    } catch (error) {
+      if (sessionSeq.current === activeSession) {
+        let message = errorMessage(error, "Failed to start the persistent node.");
+        if (error instanceof ApiClientError && error.status === 401) {
+          message = "The provided token does not match this member.";
+        }
+        pushToast("error", message);
+      }
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -573,7 +608,7 @@ function HogvaultsApp() {
       if (nextVault) {
         setVault(nextVault);
         const changes = changeCount === 1 ? "1 change" : `${changeCount} changes`;
-        pushToast("success", `Published version: ${formatTimestamp(published.version)} (${changes}).`);
+        pushToast("success", `Published version: ${formatTimestamp(published.version)}\n(${changes}).`);
       } else {
         pushToast(
           "error",
@@ -585,7 +620,7 @@ function HogvaultsApp() {
 
   function handleCopy(label: string, text: string) {
     void navigator.clipboard.writeText(text).then(
-      () => pushToast("success", `Copied ${label}.`),
+      () => pushToast("success", `Copied ${label} to clipboard`),
       () => pushToast("error", "Clipboard access denied."),
     );
   }
@@ -595,14 +630,14 @@ function HogvaultsApp() {
       {busy && celebratingUids.size === 0 && (
         <div className="toast syncing">
           <span className="sync-spinner" aria-hidden="true" />
-          <span>Syncing with vault peers… This can take a few seconds.</span>
+          <span>Syncing with vault peers…<br />This can take a few seconds.</span>
         </div>
       )}
       {toasts.map((toast) => (
         <TimedToast
           key={toast.id}
           toast={toast}
-          onDismiss={() => setToasts((prev) => prev.filter((item) => item.id !== toast.id))}
+          onDismiss={() => dismissToast(toast.id)}
         />
       ))}
     </div>
@@ -629,7 +664,10 @@ function HogvaultsApp() {
 
           {vault && (
             <span className="version-badge" tabIndex={0} aria-describedby="vault-version-date">
-              <span>vault ver: {vault.version}</span>
+              <span className="version-badge-text">
+                <span>Connected Vault</span>
+                <span>Ver: {vault.version}</span>
+              </span>
               <span className="version-popover" role="tooltip" id="vault-version-date">
                 {formatTimestamp(vault.version)}
               </span>
@@ -781,11 +819,17 @@ function HogvaultsApp() {
                 memberStates={effective.memberStates}
                 labels={effective.labels}
                 persistentNodeIds={vault.persistent_node_ids}
+                memberTokens={memberTokens}
                 busy={busy}
                 onOpenGenerate={handleOpenGenerateMember}
                 onOpenGrant={handleOpenGrantMember}
                 onQueueRevoke={handleQueueRevokeMember}
                 onQueueLabel={handleQueueLabel}
+                onCreateNode={(id) => {
+                  setNodeToCreate(id);
+                  setNodeTokenInput(memberTokens[id] ?? "");
+                  setModal("create-node");
+                }}
                 onRemoveNode={(id) => {
                   setNodeToRemove(id);
                   setModal("remove-node");
@@ -872,7 +916,7 @@ function HogvaultsApp() {
                   Node ID
                   <button
                     type="button"
-                    className="small-btn"
+                    className="small-btn icon-copy"
                     onClick={() => handleCopy("Node ID", generatedMember.id)}
                   >
                     Copy
@@ -885,7 +929,7 @@ function HogvaultsApp() {
                   VAULTEMORT_TOKEN (shown once)
                   <button
                     type="button"
-                    className="small-btn"
+                    className="small-btn icon-copy"
                     onClick={() => handleCopy("Member token", generatedMember.token)}
                   >
                     Copy
@@ -930,14 +974,6 @@ function HogvaultsApp() {
                     <option key={path} value={path} />
                   ))}
                 </datalist>
-              </label>
-              <label className="checkbox-row">
-                <input
-                  type="checkbox"
-                  checked={genPersistent}
-                  onChange={(event) => setGenPersistent(event.target.checked)}
-                />
-                Run a persistent node on this server
               </label>
               <label className="checkbox-row">
                 <input
@@ -1018,6 +1054,40 @@ function HogvaultsApp() {
             <div className="modal-actions">
               <button type="button" disabled={busy} onClick={() => setModal(null)}>Cancel</button>
               <button type="submit" className="primary" disabled={busy}>Queue Grant</button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {shownModal === "create-node" && (
+        <Modal notifications={notifications} title="Run Persistent Node?" busy={busy} closing={modal === null} onClose={() => setModal(null)}>
+          <form onSubmit={handleCreateNode}>
+            <p>
+              {nodeToCreate ? (
+                <>Start a persistent node on this server for <code title={nodeToCreate}>{shortId(nodeToCreate)}</code>. </>
+              ) : (
+                "Start a persistent node on this server using a member VAULTEMORT_TOKEN. "
+              )}
+              It will stay online and sync vault updates automatically.
+            </p>
+            <label>
+              Member VAULTEMORT_TOKEN
+              <input
+                type="password"
+                autoFocus
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="<root_id>.<mesh_topic_id>.<secret_key>"
+                required
+                value={nodeTokenInput}
+                onChange={(event) => setNodeTokenInput(event.target.value)}
+              />
+            </label>
+            <div className="modal-actions">
+              <button type="button" disabled={busy} onClick={() => setModal(null)}>Cancel</button>
+              <button type="submit" className="primary" disabled={busy}>
+                {busy ? "Starting…" : "Run Persistent Node"}
+              </button>
             </div>
           </form>
         </Modal>

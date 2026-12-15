@@ -186,6 +186,7 @@ h3 { font-size: 15px; line-height: 1.35; font-weight: 600; }
   font-size: 12px;
   color: var(--muted);
 }
+.version-badge-text { display: grid; line-height: 1.25; }
 .version-badge::after {
   content: "";
   position: absolute;
@@ -231,12 +232,17 @@ h3 { font-size: 15px; line-height: 1.35; font-weight: 600; }
   flex-shrink: 0;
 }
 .icon-confirm:hover:not(:disabled) { color: var(--add-ink); border-color: var(--add-border); background: var(--add-bg); }
+.icon-edit:hover:not(:disabled) { color: var(--update-ink); border-color: var(--update-border); background: var(--update-bg); }
+.icon-copy:hover:not(:disabled) { color: var(--amber-ink); border-color: var(--amber-border); background: var(--amber-bg); }
 .icon-danger:hover:not(:disabled) { color: var(--remove-ink); border-color: var(--remove-border); background: var(--remove-bg); }
 .ghost-btn { border-color: transparent; background: transparent; color: var(--muted); }
 .ghost-btn:hover:not(:disabled) { color: var(--ink); background: var(--inset); border-color: transparent; }
 .small-btn { min-height: 28px; padding: 3px 10px; font-size: 12px; }
 .danger-outline { min-height: 32px; color: var(--remove-ink); border-color: var(--border); }
 .danger-outline:hover:not(:disabled) { border-color: var(--remove-border); background: var(--remove-bg); }
+.grant-outline:hover:not(:disabled) { color: var(--update-ink); border-color: var(--update-border); background: var(--update-bg); }
+.member-action-btn { min-height: 32px; min-width: 72px; text-align: center; }
+.run-node-btn { min-height: 32px; white-space: nowrap; flex-shrink: 0; }
 
 .primary { background: var(--accent); color: var(--primary-text); border-color: var(--accent); }
 .primary:hover:not(:disabled) { background: var(--accent-hover); color: var(--primary-text); border-color: var(--accent-hover); }
@@ -271,7 +277,9 @@ h3 { font-size: 15px; line-height: 1.35; font-weight: 600; }
   display: grid;
   gap: 20px;
   min-width: 0;
-  padding: 28px 0 56px;
+  /* Give the scroll container 4px breathing room so :focus-visible outlines are not clipped. */
+  margin-inline: -4px;
+  padding: 28px 4px 56px;
   align-content: start;
 }
 
@@ -450,7 +458,9 @@ h3 { font-size: 15px; line-height: 1.35; font-weight: 600; }
   cursor: help;
 }
 .access-count:hover:not(:disabled) { background: transparent; color: var(--ink); }
-.secret-access, .node-removal { position: relative; display: inline-flex; }
+.secret-access, .node-removal, .persistent-node-badge, .member-id-wrap { position: relative; display: inline-flex; align-items: center; }
+.member-id-wrap { width: fit-content; cursor: help; }
+.persistent-node-badge { color: var(--muted); cursor: help; }
 .node-removal:has(:disabled) { cursor: not-allowed; }
 .node-removal button:disabled { pointer-events: none; }
 .row-tooltip {
@@ -472,7 +482,9 @@ h3 { font-size: 15px; line-height: 1.35; font-weight: 600; }
   font-size: 12px;
 }
 .row-tooltip.below { bottom: auto; top: 100%; }
-:is(.secret-access, .node-removal):is(:hover, :focus-within) .row-tooltip { display: grid; }
+:is(.secret-access, .node-removal, .persistent-node-badge, .member-id-wrap):is(:hover, :focus-within) .row-tooltip { display: grid; }
+.member-id-wrap .row-tooltip { bottom: auto; top: 100%; max-width: min(480px, calc(100vw - 80px)); }
+.member-id-wrap .row-tooltip code { white-space: normal; word-break: break-all; }
 .row-tooltip code { white-space: nowrap; font-size: 11px; }
 .secret-name { font-weight: 500; overflow-wrap: anywhere; }
 .secret-value-col { min-width: 0; overflow-wrap: anywhere; }
@@ -502,6 +514,31 @@ h3 { font-size: 15px; line-height: 1.35; font-weight: 600; }
 .member-label { overflow-wrap: anywhere; font-weight: 500; font-size: 13.5px; }
 .member-label.unnamed { color: var(--muted); font-style: italic; font-weight: 400; }
 .member-id { color: var(--muted); font-size: 12px; }
+.copy-dropdown { position: relative; display: inline-flex; }
+.copy-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 30;
+  display: grid;
+  gap: 2px;
+  min-width: 156px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+}
+.copy-menu button {
+  min-height: 30px;
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  text-align: left;
+  font-size: 12.5px;
+}
+.copy-menu button:hover:not(:disabled) { background: var(--inset); border-color: transparent; }
 
 /* Physics queue sidebar */
 .queue-sidebar {
@@ -774,12 +811,24 @@ h3 { font-size: 15px; line-height: 1.35; font-weight: 600; }
   background: var(--surface);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
   font-size: 13px;
+  transition: transform .16s ease-in, opacity .16s ease-in;
+}
+.toast span { white-space: pre-line; }
+.toast.closing {
+  transform: translateX(calc(100% + 24px));
+  opacity: 0;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast.syncing::after { animation: none; }
+  .toast.closing { transition: none; }
 }
 .toast.error { color: var(--error); }
+.toast.syncing { justify-content: flex-start; }
 .toast-timer {
   position: absolute;
-  inset: auto 0 0;
-  height: 3px;
+  inset: auto -1px -1px;
+  height: 4px;
   background: var(--add-border);
   transform-origin: left;
   animation: toast-progress linear both;
@@ -789,17 +838,14 @@ h3 { font-size: 15px; line-height: 1.35; font-weight: 600; }
 .toast.syncing::after {
   content: "";
   position: absolute;
-  inset: auto 0 0;
-  height: 5px;
+  inset: auto -1px -1px;
+  height: 6px;
   background-color: var(--border);
   background-image: linear-gradient(135deg, var(--muted) 25%, transparent 25% 50%, var(--muted) 50% 75%, transparent 75%);
   background-size: 16px 16px;
   animation: sync-stripes .6s linear infinite;
 }
 @keyframes sync-stripes { to { background-position-x: 16px; } }
-@media (prefers-reduced-motion: reduce) {
-  .toast.syncing::after { animation: none; }
-}
 .sync-spinner {
   flex: none;
   width: 18px;

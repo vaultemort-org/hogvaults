@@ -342,7 +342,7 @@ export function SecretsView({
                               <>
                                 <button
                                   type="button"
-                                  className="icon-btn"
+                                  className="icon-btn icon-copy"
                                   title="Copy Value"
                                   aria-label={`Copy ${entry.fullPath}`}
                                   onClick={() => onCopy(entry.name, entry.value)}
@@ -354,7 +354,7 @@ export function SecretsView({
                                 </button>
                                 <button
                                   type="button"
-                                  className="icon-btn"
+                                  className="icon-btn icon-edit"
                                   title="Edit Value"
                                   aria-label={`Edit ${entry.fullPath}`}
                                   onClick={() => setEdit({ path: entry.fullPath, value: null, visible: true })}

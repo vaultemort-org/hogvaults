@@ -6,8 +6,7 @@
   "packageManager": "pnpm@10.34.9",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
-    "build:wasm": "wasm-pack build ../wasm --target web --out-dir ../frontend/src/wasm",
-    "build": "tsc --noEmit && vite build"
+    "build": "wasm-pack --log-level warn build ../wasm --target web --out-dir ../frontend/src/wasm && tsc --noEmit && vite build"
   },
   "dependencies": {
     "react": "^19.2.0",

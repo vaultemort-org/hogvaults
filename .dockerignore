@@ -1,7 +1,9 @@
 .git
+.tmp
 target
 **/node_modules
 **/dist
+src/frontend/src/wasm
 **/.env
 **/.env.*
 **/*.snap

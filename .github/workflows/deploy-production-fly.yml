@@ -2,8 +2,8 @@ name: Deploy to Fly.io (production)
 
 on:
   workflow_dispatch:
-  push:
-    branches: [master]
+  # push:
+  #   branches: [master]
 
 permissions:
   contents: read
@@ -24,7 +24,7 @@ jobs:
           token: ${{ secrets.VAULTEMORT_READ_TOKEN }}
 
       - name: Test
-        run: NO_PORT=1 ./scripts/run-dev-env-docker.sh shell bash -c 'cargo test --locked && pnpm --dir src/frontend install --frozen-lockfile && pnpm --dir src/frontend run build:wasm && pnpm --dir src/frontend run build'
+        run: NO_PORT=1 ./scripts/run-dev-env-docker.sh shell bash -c 'cargo test --locked && pnpm --dir src/frontend install --frozen-lockfile && pnpm --dir src/frontend run build'
 
       - name: Deploy to Fly.io
         env:

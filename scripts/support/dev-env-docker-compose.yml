@@ -27,7 +27,7 @@ services:
 
         RUN npm install -g pnpm@10
         RUN rustup target add wasm32-unknown-unknown \
-         && cargo install wasm-pack --locked --version 0.13.1
+         && cargo install wasm-pack --locked --version 0.15.1
 
     command: bash
 

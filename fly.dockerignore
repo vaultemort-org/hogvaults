@@ -10,6 +10,7 @@
 **/target
 **/node_modules
 **/dist
+src/frontend/src/wasm
 **/coverage
 **/.env
 **/.env.*

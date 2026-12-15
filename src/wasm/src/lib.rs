@@ -126,6 +126,13 @@ pub fn sign_admin_request(
     to_js_json(result)
 }
 
+#[wasm_bindgen]
+pub fn member_id(token: String) -> Result<String, JsValue> {
+    let result = parse_token(&token).map(|member| identity::id(&member).to_string());
+
+    to_js_json(result)
+}
+
 // support
 async fn read_vault_snapshot(token: String, peer_ids_json: String) -> Result<VaultSnapshot, WasmError> {
     let member = parse_token(&token)?;

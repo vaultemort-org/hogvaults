@@ -64,6 +64,8 @@ handle_alert_sent_event() {
 alert_unless_sent() {
   local alert=$1 node=$2 kind=$3 delay
   delay=$((15 * $(position_in_alive_nodes)))
+  # Wait past one Serf push/pull sync (30s default) so a delayed graceful leave can arrive.
+  if [[ $kind == machine-failure ]]; then delay=$((delay + 35)); fi
   echo "alerting in ${delay}s: $alert"
   sleep "$delay"
 
@@ -72,8 +74,8 @@ alert_unless_sent() {
     return
   fi
 
-  if [[ $kind == machine-failure && -n $(serf members -status=alive -name="$node") ]]; then
-    echo "alert skipped, node recovered: $alert"
+  if [[ $kind == machine-failure && -z $(serf members -status=failed -name="$node") ]]; then
+    echo "alert skipped, node no longer failed: $alert"
     return
   fi
 

@@ -24,23 +24,30 @@ services:
         ENV CARGO_HOME=/usr/local/cargo \
             RUSTUP_HOME=/usr/local/rustup \
             PATH="/usr/local/cargo/bin:$$PATH"
-
-        RUN npm install -g pnpm@10
         RUN rustup target add wasm32-unknown-unknown \
          && cargo install wasm-pack --locked --version 0.15.1
+
+        RUN npm install -g pnpm@10 concurrently@10.1.0 nodemon@3.1.14
 
     command: bash
 
     environment:
       FLY_ACCESS_TOKEN: ${FLY_ACCESS_TOKEN:-}
+      PERSISTENT_VOLUME_PATH: /var/lib/hogvaults
+      npm_config_store_dir: /root/.local/share/pnpm/store
 
     volumes:
       - fly_config:/root/.fly
       - ../../:/usr/app
       - ./vaultemort:/usr/local/bin/vaultemort:ro
       - vaultemort_data:/var/lib/vaultemort
+      - hogvaults_data:/var/lib/hogvaults
       - cargo_registry:/usr/local/cargo/registry
       - cargo_target:/usr/app/target
+      - wasm_target:/usr/app/src/wasm/target
+      - wasm_pack_cache:/root/.cache
+      - frontend_node_modules:/usr/app/src/frontend/node_modules
+      - pnpm_store:/root/.local/share/pnpm/store
 
   state:
     build:
@@ -62,5 +69,10 @@ volumes:
   fly_config:
   cargo_registry:
   cargo_target:
+  wasm_target:
+  wasm_pack_cache:
+  frontend_node_modules:
+  pnpm_store:
   vaultemort_data:
+  hogvaults_data:
   persistent_volume:

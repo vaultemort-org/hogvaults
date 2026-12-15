@@ -10,12 +10,12 @@ case "$COMMAND" in
   shell)
     PORTS=()
     if [ -z "$NO_PORT" ]; then
-      PORTS=(-p 127.0.0.1:1337:8000)
+      PORTS=(-p 127.0.0.1:1337:8000 -p 127.0.0.1:3000:3000)
     fi
     if [ "$#" -eq 0 ]; then
-      COMPOSE_MENU=0 docker compose -f ./scripts/support/dev-env-docker-compose.yml run "${PORTS[@]}" --remove-orphans shell bash
+      COMPOSE_MENU=0 docker compose -f ./scripts/support/dev-env-docker-compose.yml run --build "${PORTS[@]}" --remove-orphans shell bash
     else
-      COMPOSE_MENU=0 docker compose -f ./scripts/support/dev-env-docker-compose.yml run "${PORTS[@]}" --remove-orphans shell "$@"
+      COMPOSE_MENU=0 docker compose -f ./scripts/support/dev-env-docker-compose.yml run --build "${PORTS[@]}" --remove-orphans shell "$@"
     fi
     ;;
 

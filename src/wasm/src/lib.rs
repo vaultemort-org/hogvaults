@@ -1,6 +1,7 @@
 use std::{collections::BTreeMap, time::Duration};
 
-use iroh::{EndpointAddr, EndpointId};
+use iroh::{Endpoint, EndpointAddr, EndpointId, endpoint::presets};
+use n0_future::{BufferedStreamExt, StreamExt, stream, time};
 use serde::{Deserialize, Serialize};
 use vaultemort::{
     NetworkConfig, PublishError, Storage, SyncOptions, UsecaseError, VaultVersion, identity,
@@ -18,6 +19,8 @@ use wasm_bindgen::prelude::*;
 use web_time::{SystemTime, UNIX_EPOCH};
 
 const SYNC_TIMEOUT: Duration = Duration::from_secs(15);
+const NODE_STATUS_TIMEOUT: Duration = Duration::from_secs(8);
+const MAX_CONCURRENT_STATUS_CHECKS: usize = 6;
 
 #[derive(Serialize)]
 struct WasmError {
@@ -130,6 +133,12 @@ pub fn sign_admin_request(
 pub fn member_id(token: String) -> Result<String, JsValue> {
     let result = parse_token(&token).map(|member| identity::id(&member).to_string());
 
+    to_js_json(result)
+}
+
+#[wasm_bindgen]
+pub async fn check_nodes_status(token: String, node_ids_json: String) -> Result<String, JsValue> {
+    let result = probe_nodes(token, node_ids_json).await;
     to_js_json(result)
 }
 
@@ -362,6 +371,52 @@ async fn require_admin(replica: &Storage, token: &str) -> Result<(), WasmError> 
     }
 
     Ok(())
+}
+
+async fn probe_nodes(
+    token: String,
+    node_ids_json: String,
+) -> Result<BTreeMap<String, bool>, WasmError> {
+    let member = parse_token(&token)?;
+    let peers = parse_peer_addrs(&node_ids_json)?;
+
+    // Mirrors vaultemort's private confirmation_protocol(); AcceptedRevision never calls remember_peer.
+    let vault_id = identity::vault_id(&member);
+    let protocol = format!("vaultemort/accepted/1/{vault_id}");
+
+    let endpoint = Endpoint::builder(presets::N0)
+        .bind()
+        .await
+        .map_err(|error| internal_error(format!("Failed to start status endpoint: {error}")))?;
+
+    let statuses: BTreeMap<String, bool> = stream::iter(peers)
+        .map(|peer| {
+            let endpoint = endpoint.clone();
+            let protocol = protocol.clone();
+            async move {
+                let id = peer.id.to_string();
+                let online = is_node_reachable(&endpoint, peer, &protocol).await;
+                (id, online)
+            }
+        })
+        .buffered_unordered(MAX_CONCURRENT_STATUS_CHECKS)
+        .collect()
+        .await;
+
+    endpoint.close().await;
+
+    Ok(statuses)
+}
+
+async fn is_node_reachable(endpoint: &Endpoint, peer: EndpointAddr, protocol: &str) -> bool {
+    let connect = endpoint.connect(peer, protocol.as_bytes());
+    let Ok(Ok(connection)) = time::timeout(NODE_STATUS_TIMEOUT, connect).await else {
+        return false;
+    };
+
+    connection.close(0u32.into(), b"done");
+
+    true
 }
 
 fn parse_token(token: &str) -> Result<vaultemort::Member, WasmError> {

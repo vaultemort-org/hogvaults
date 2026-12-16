@@ -43,7 +43,7 @@ handle_member_update_event() {
   while IFS=$'\t' read -r node _address tags; do
     for tag in ${tags//,/ }; do
       case $tag in
-        oom=* | root-disk=* | volume-disk=*) ;;
+        oom=* | root-disk=* | volume-disk=* | volume-disk-critical=*) ;;
         *) continue ;;
       esac
 
@@ -109,6 +109,10 @@ send_slack_alert() {
     volume-disk)
       title="Volume disk space low"
       text="The persistent volume is at least 80% full."
+      ;;
+    volume-disk-critical)
+      title="Volume disk space critically low"
+      text="The persistent volume is at least 90% full."
       ;;
   esac
 

@@ -6,7 +6,11 @@ NODE="$FLY_APP_NAME~$FLY_PROCESS_GROUP~$FLY_MACHINE_ID"
 main() {
   while sleep 30; do
     check_disk root-disk / 90
-    if mountpoint -q "$PERSISTENT_VOLUME_PATH"; then check_disk volume-disk "$PERSISTENT_VOLUME_PATH" 80; fi
+
+    if mountpoint -q "$PERSISTENT_VOLUME_PATH"; then
+      check_disk volume-disk "$PERSISTENT_VOLUME_PATH" 80
+      check_disk volume-disk-critical "$PERSISTENT_VOLUME_PATH" 90
+    fi
   done
 }
 

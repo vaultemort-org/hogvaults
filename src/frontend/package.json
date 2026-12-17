@@ -6,7 +6,9 @@
   "packageManager": "pnpm@10.34.9",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
-    "build": "wasm-pack --log-level warn build ../wasm-vaultemort-adapter --target web --out-dir ../frontend/src/wasm && tsc --noEmit && vite build"
+    "build:wasm": "wasm-pack --log-level warn build ../wasm-vaultemort-adapter --target web --out-dir ../frontend/src/wasm",
+    "build:web": "tsc --noEmit && vite build",
+    "build": "pnpm run build:wasm && pnpm run build:web"
   },
   "dependencies": {
     "react": "^19.2.0",

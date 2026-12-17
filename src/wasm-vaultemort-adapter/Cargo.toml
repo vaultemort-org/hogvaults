@@ -15,3 +15,6 @@ vaultemort = { path = "../../vendor/vaultemort" }
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 web-time = "1"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }

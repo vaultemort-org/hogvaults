@@ -9,4 +9,4 @@
 .DS_Store
 .tmp/
 src/frontend/src/wasm/
-src/wasm/target/
+src/wasm-vaultemort-adapter/target/

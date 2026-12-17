@@ -2,15 +2,9 @@
 # docker build --progress plain -t hogvaults:local -f fly.Dockerfile .
 
 #
-# Throw-away frontend build stage (WASM + Vite)
-FROM node:22-bookworm AS builder-frontend
-WORKDIR /usr/app/src/frontend
-
-COPY --from=rust:1-bookworm /usr/local/cargo /usr/local/cargo
-COPY --from=rust:1-bookworm /usr/local/rustup /usr/local/rustup
-ENV CARGO_HOME=/usr/local/cargo \
-    RUSTUP_HOME=/usr/local/rustup \
-    PATH="/usr/local/cargo/bin:$PATH"
+# Throw-away wasm build stage
+FROM rust:1-bookworm AS builder-wasm
+WORKDIR /usr/app
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends clang \
@@ -18,15 +12,25 @@ RUN apt-get update \
  && rustup target add wasm32-unknown-unknown \
  && cargo install wasm-pack --locked --version 0.15.1
 
+COPY vendor/vaultemort ./vendor/vaultemort
+COPY src/wasm-vaultemort-adapter ./src/wasm-vaultemort-adapter
+
+RUN cargo test --manifest-path src/wasm-vaultemort-adapter/Cargo.toml --locked \
+ && wasm-pack --log-level warn build src/wasm-vaultemort-adapter --target web --out-dir /usr/app/dist
+
+#
+# Throw-away frontend build stage
+FROM node:22-bookworm AS builder-frontend
+WORKDIR /usr/app/src/frontend
+
 RUN npm install -g pnpm@10
 
 COPY src/frontend/package.json src/frontend/pnpm-lock.yaml src/frontend/pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 
-COPY vendor/vaultemort /usr/app/vendor/vaultemort
-COPY src/wasm /usr/app/src/wasm
 COPY src/frontend ./
-RUN pnpm run build \
+COPY --from=builder-wasm /usr/app/dist ./src/wasm
+RUN pnpm run build:web \
  && cp -r dist /usr/app/dist
 
 #

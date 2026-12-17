@@ -1319,6 +1319,7 @@ dependencies = [
  "n0-future",
  "serde",
  "serde_json",
+ "tokio",
  "vaultemort",
  "wasm-bindgen",
  "wasm-bindgen-futures",

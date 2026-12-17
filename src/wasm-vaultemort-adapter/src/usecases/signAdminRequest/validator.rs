@@ -18,7 +18,7 @@ pub(super) struct Params {
 pub(super) fn parse_params(raw_params: RawParams) -> Result<Params, WasmError> {
     let member = validation::parse_token(&raw_params.token)?;
     let extra_peers =
-        validation::parse_string_list(&raw_params.extra_peers_json, "Invalid peer IDs")?;
+        validation::parse_json_ids(&raw_params.extra_peers_json, "Invalid peer IDs")?;
 
     Ok(Params {
         token: raw_params.token,

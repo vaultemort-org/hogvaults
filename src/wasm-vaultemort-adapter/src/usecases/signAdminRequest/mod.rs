@@ -5,7 +5,7 @@ use serde::Serialize;
 use vaultemort::{Member, identity};
 use web_time::{SystemTime, UNIX_EPOCH};
 
-use crate::utils::{validation, wasm_error::WasmError};
+use crate::utils::{token, validation, wasm_error::WasmError};
 use validator::parse_params;
 
 pub type UsecaseResult = Result<SignedAdminRequest, WasmError>;
@@ -27,6 +27,8 @@ pub struct SignedAdminRequest {
 
 #[cfg(test)]
 mod tests {
+    use vaultemort::identity::SignatureRecord;
+
     use super::*;
     use crate::utils::test_support::*;
 

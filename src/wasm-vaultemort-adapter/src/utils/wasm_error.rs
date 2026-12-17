@@ -21,20 +21,6 @@ impl WasmError {
     pub fn internal(message: String) -> Self {
         Self::Internal(message)
     }
-
-    pub fn to_payload(&self) -> (u16, &'static str, String) {
-        match self {
-            WasmError::BadRequest(message) => (400, "bad_request", message.clone()),
-            WasmError::Unauthorized(message) => (401, "unauthorized", message.clone()),
-            WasmError::StaleVault => (
-                409,
-                "stale_vault",
-                "Vault changed on the server while you were editing. Reload the latest version before publishing."
-                    .to_owned(),
-            ),
-            WasmError::Internal(message) => (500, "internal_error", message.clone()),
-        }
-    }
 }
 
 impl From<UsecaseError> for WasmError {
@@ -60,14 +46,31 @@ impl From<UsecaseError> for WasmError {
 }
 
 pub fn encode_error(error: &WasmError) -> String {
-    let (status, code, message) = error.to_payload();
-    let payload = ErrorPayload {
-        status,
-        code,
-        message: message.clone(),
+    let payload = match error {
+        WasmError::BadRequest(message) => ErrorPayload {
+            status: 400,
+            code: "bad_request",
+            message: message.clone(),
+        },
+        WasmError::Unauthorized(message) => ErrorPayload {
+            status: 401,
+            code: "unauthorized",
+            message: message.clone(),
+        },
+        WasmError::StaleVault => ErrorPayload {
+            status: 409,
+            code: "stale_vault",
+            message: "Vault changed on the server while you were editing. Reload the latest version before publishing."
+                .to_owned(),
+        },
+        WasmError::Internal(message) => ErrorPayload {
+            status: 500,
+            code: "internal_error",
+            message: message.clone(),
+        },
     };
 
-    serde_json::to_string(&payload).unwrap_or(message)
+    serde_json::to_string(&payload).expect("error payload serializes")
 }
 
 pub fn to_js_json<T: Serialize>(result: Result<T, WasmError>) -> Result<String, JsValue> {

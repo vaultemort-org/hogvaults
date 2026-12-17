@@ -75,11 +75,39 @@ mod from_usecase_error {
 mod encode_error {
     use super::*;
 
-    mod when_encoding_variants {
+    mod when_encoding_bad_request {
         use super::*;
 
         #[test]
-        fn it_serializes_status_code_and_message() {
+        fn it_serializes_400_payload() {
+            let encoded = encode_error(&WasmError::BadRequest("Bad input.".to_owned()));
+            let parsed: Value = serde_json::from_str(&encoded).unwrap();
+
+            assert_eq!(parsed["status"], 400);
+            assert_eq!(parsed["code"], "bad_request");
+            assert_eq!(parsed["message"], "Bad input.");
+        }
+    }
+
+    mod when_encoding_unauthorized {
+        use super::*;
+
+        #[test]
+        fn it_serializes_401_payload() {
+            let encoded = encode_error(&WasmError::Unauthorized("Denied.".to_owned()));
+            let parsed: Value = serde_json::from_str(&encoded).unwrap();
+
+            assert_eq!(parsed["status"], 401);
+            assert_eq!(parsed["code"], "unauthorized");
+            assert_eq!(parsed["message"], "Denied.");
+        }
+    }
+
+    mod when_encoding_stale_vault {
+        use super::*;
+
+        #[test]
+        fn it_serializes_409_payload() {
             let encoded = encode_error(&WasmError::StaleVault);
             let parsed: Value = serde_json::from_str(&encoded).unwrap();
 
@@ -89,6 +117,20 @@ mod encode_error {
                 parsed["message"],
                 "Vault changed on the server while you were editing. Reload the latest version before publishing."
             );
+        }
+    }
+
+    mod when_encoding_internal {
+        use super::*;
+
+        #[test]
+        fn it_serializes_500_payload() {
+            let encoded = encode_error(&WasmError::internal("failed to sync".to_owned()));
+            let parsed: Value = serde_json::from_str(&encoded).unwrap();
+
+            assert_eq!(parsed["status"], 500);
+            assert_eq!(parsed["code"], "internal_error");
+            assert_eq!(parsed["message"], "failed to sync");
         }
     }
 }

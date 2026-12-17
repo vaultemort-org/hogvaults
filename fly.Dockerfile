@@ -15,7 +15,7 @@ RUN apt-get update \
 COPY vendor/vaultemort ./vendor/vaultemort
 COPY src/wasm-vaultemort-adapter ./src/wasm-vaultemort-adapter
 
-RUN cargo test --manifest-path src/wasm-vaultemort-adapter/Cargo.toml --release --locked \
+RUN cargo test --manifest-path src/wasm-vaultemort-adapter/Cargo.toml --locked \
  && wasm-pack --log-level warn build src/wasm-vaultemort-adapter --target web --out-dir /usr/app/dist
 
 #

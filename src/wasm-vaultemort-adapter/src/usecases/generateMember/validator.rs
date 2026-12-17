@@ -9,29 +9,31 @@ pub struct RawParams {
 
 pub(super) struct Params {
     pub token: String,
-    pub peers: Vec<EndpointAddr>,
+    pub admin: Member,
+    pub token_peers: Vec<EndpointAddr>,
+    pub peer_with_admin: bool,
+    pub persistent_node_peers: Vec<EndpointAddr>,
 }
 
-pub(super) async fn parse_params(raw_params: RawParams) -> Result<Params, WasmError> {
+pub(super) fn parse_params(raw_params: RawParams) -> Result<Params, WasmError> {
     let admin = validation::parse_token(&raw_params.token)?;
-    let mut peer_ids = validation::token_peer_ids(&raw_params.token);
+    let token_peer_ids = token::peer_ids(&raw_params.token);
+    let token_peers = validation::to_endpoint_addrs(&token_peer_ids)?;
 
-    if raw_params.peer_with_admin {
-        peer_ids.push(identity::id(&admin).to_string());
-    }
-
+    let mut persistent_node_peers = Vec::new();
     if raw_params.peer_with_persistent_nodes {
-        let node_ids = validation::parse_string_list(
+        let node_ids = validation::parse_json_ids(
             &raw_params.persistent_node_ids_json,
             "Invalid persistent node IDs",
         )?;
-        peer_ids.extend(node_ids);
+        persistent_node_peers = validation::to_endpoint_addrs(&node_ids)?;
     }
-
-    let peers = validation::to_endpoint_addrs(&peer_ids)?;
 
     Ok(Params {
         token: raw_params.token,
-        peers,
+        admin,
+        token_peers,
+        peer_with_admin: raw_params.peer_with_admin,
+        persistent_node_peers,
     })
 }

@@ -1,3 +1,4 @@
+pub mod token;
 pub mod validation;
 pub mod wasm_error;
 

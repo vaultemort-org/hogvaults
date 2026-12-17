@@ -1,9 +1,6 @@
 use super::*;
 
-pub async fn sync_to_memory(
-    peers: Vec<EndpointAddr>,
-    token: &str,
-) -> Result<Storage, WasmError> {
+pub async fn sync_to_memory(peers: Vec<EndpointAddr>, token: &str) -> Result<Storage, WasmError> {
     let replica = Storage::memory();
     let network = NetworkConfig {
         peers,
@@ -29,22 +26,16 @@ pub async fn sync_to_memory(
 }
 
 pub async fn require_admin(replica: &Storage, token: &str) -> Result<(), WasmError> {
-    let admin = is_admin(replica, token).await?;
+    let admin = fetch_admin_status(replica, token).await?;
     if !admin {
-        return Err(WasmError::Unauthorized(
-            "Admin token is required.".to_owned(),
-        ));
+        return Err(WasmError::Unauthorized("Admin token is required.".to_owned()));
     }
 
     Ok(())
 }
 
-pub async fn read_snapshot(
-    replica: &Storage,
-    member: &Member,
-    token: &str,
-) -> Result<VaultSnapshot, WasmError> {
-    let is_admin = is_admin(replica, token).await?;
+pub async fn read_snapshot(replica: &Storage, token: &str) -> Result<VaultData, WasmError> {
+    let is_admin = fetch_admin_status(replica, token).await?;
 
     let admin_ids = list_admins_usecase(list_admins::RawParams {
         storage: replica.clone(),
@@ -67,16 +58,15 @@ pub async fn read_snapshot(
     })
     .await?;
 
-    let labels = if is_admin {
-        list_labels_usecase(list_labels::RawParams {
+    let mut labels = BTreeMap::new();
+    if is_admin {
+        labels = list_labels_usecase(list_labels::RawParams {
             storage: replica.clone(),
             sync: SyncOptions::default(),
             token: Some(token.to_owned()),
         })
-        .await?
-    } else {
-        BTreeMap::new()
-    };
+        .await?;
+    }
 
     let mut secrets = BTreeMap::new();
     for (path, bytes) in secret_list.secrets {
@@ -88,12 +78,7 @@ pub async fn read_snapshot(
         members.entry(path).or_default().push(id);
     }
 
-    let session_member_id = identity::id(member).to_string();
-    let root_id = validation::token_root(token).to_owned();
-
-    Ok(VaultSnapshot {
-        session_member_id,
-        root_id,
+    Ok(VaultData {
         admin_ids,
         is_admin,
         vault_id: secret_list.vault_id,
@@ -131,10 +116,7 @@ pub async fn publish(
     Ok(publication)
 }
 
-pub async fn generate_member(
-    peers: Vec<EndpointAddr>,
-    token: String,
-) -> Result<Member, WasmError> {
+pub async fn generate_member(peers: Vec<EndpointAddr>, token: String) -> Result<Member, WasmError> {
     let network = NetworkConfig {
         peers,
         ..NetworkConfig::default()
@@ -152,7 +134,7 @@ pub async fn generate_member(
 }
 
 // support
-async fn is_admin(replica: &Storage, token: &str) -> Result<bool, WasmError> {
+async fn fetch_admin_status(replica: &Storage, token: &str) -> Result<bool, WasmError> {
     let result = vault_status_usecase(vault_status::RawParams {
         storage: replica.clone(),
         sync: SyncOptions::default(),
@@ -163,9 +145,7 @@ async fn is_admin(replica: &Storage, token: &str) -> Result<bool, WasmError> {
     let is_admin = match result {
         Ok(status) => status.is_admin,
         Err(UsecaseError::InvalidParams(ParamError::MissingVault)) => {
-            return Err(WasmError::Unauthorized(
-                "Vault not found for this token.".to_owned(),
-            ));
+            return Err(WasmError::Unauthorized("Vault not found for this token.".to_owned()));
         }
         Err(error) => return Err(error.into()),
     };

@@ -10,7 +10,7 @@ pub async fn probe_status(
     let endpoint = Endpoint::builder(presets::N0)
         .bind()
         .await
-        .map_err(|error| WasmError::internal(format!("Failed to start status endpoint: {error}")))?;
+        .map_err(|error| WasmError::internal(format!("failed to start status endpoint: {error}")))?;
 
     let statuses: BTreeMap<String, bool> = stream::iter(peers)
         .map(|peer| {

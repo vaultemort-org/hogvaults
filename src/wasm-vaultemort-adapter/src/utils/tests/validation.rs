@@ -56,7 +56,10 @@ mod parse_peer_addrs {
         fn it_returns_bad_request() {
             let error = rejection(validation::parse_peer_addrs("not-json"));
 
-            assert!(matches!(error, WasmError::BadRequest(message) if message.starts_with("Invalid peer IDs:")));
+            assert!(matches!(
+                error,
+                WasmError::BadRequest(message) if message.starts_with("Invalid peer IDs:")
+            ));
         }
     }
 
@@ -67,50 +70,10 @@ mod parse_peer_addrs {
         fn it_returns_bad_request() {
             let error = rejection(validation::parse_peer_addrs(r#"["bad-id"]"#));
 
-            assert!(matches!(error, WasmError::BadRequest(message) if message.starts_with("Invalid peer ID bad-id:")));
-        }
-    }
-}
-
-mod token_fields {
-    use super::*;
-
-    mod when_token_has_no_peers {
-        use super::*;
-
-        #[test]
-        fn it_extracts_root_topic_and_empty_peers() {
-            let token = "root123.topic456.secret789";
-
-            assert_eq!(validation::token_root(token), "root123");
-            assert_eq!(validation::token_topic(token), "topic456");
-            assert!(validation::token_peer_ids(token).is_empty());
-        }
-    }
-
-    mod when_token_has_peers {
-        use super::*;
-
-        #[test]
-        fn it_extracts_all_middle_peer_segments() {
-            let token = "root123.peerA.peerB.topic456.secret789";
-
-            assert_eq!(validation::token_root(token), "root123");
-            assert_eq!(validation::token_topic(token), "topic456");
-            assert_eq!(
-                validation::token_peer_ids(token),
-                vec!["peerA".to_owned(), "peerB".to_owned()]
-            );
-        }
-    }
-
-    mod when_token_has_fewer_than_three_segments {
-        use super::*;
-
-        #[test]
-        fn it_returns_empty_peers() {
-            assert!(validation::token_peer_ids("only.two").is_empty());
-            assert!(validation::token_peer_ids("single").is_empty());
+            assert!(matches!(
+                error,
+                WasmError::BadRequest(message) if message.starts_with("Invalid peer ID bad-id:")
+            ));
         }
     }
 }

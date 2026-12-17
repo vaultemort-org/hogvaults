@@ -3,17 +3,14 @@ use super::*;
 mod when_token_is_invalid {
     use super::*;
 
-    #[tokio::test]
-    async fn it_rejects_with_unauthorized() {
-        let error = rejection(
-            parse_params(RawParams {
-                token: "invalid".to_owned(),
-                peer_with_admin: false,
-                peer_with_persistent_nodes: false,
-                persistent_node_ids_json: "[]".to_owned(),
-            })
-            .await,
-        );
+    #[test]
+    fn it_rejects_with_unauthorized() {
+        let error = rejection(parse_params(RawParams {
+            token: "invalid".to_owned(),
+            peer_with_admin: false,
+            peer_with_persistent_nodes: false,
+            persistent_node_ids_json: "[]".to_owned(),
+        }));
 
         assert_eq!(
             error,
@@ -25,19 +22,16 @@ mod when_token_is_invalid {
 mod when_persistent_node_ids_json_is_malformed {
     use super::*;
 
-    #[tokio::test]
-    async fn it_rejects_with_bad_request() {
+    #[test]
+    fn it_rejects_with_bad_request() {
         let vault = test_vault();
 
-        let error = rejection(
-            parse_params(RawParams {
-                token: vault.root_token,
-                peer_with_admin: false,
-                peer_with_persistent_nodes: true,
-                persistent_node_ids_json: "bad-json".to_owned(),
-            })
-            .await,
-        );
+        let error = rejection(parse_params(RawParams {
+            token: vault.root_token,
+            peer_with_admin: false,
+            peer_with_persistent_nodes: true,
+            persistent_node_ids_json: "bad-json".to_owned(),
+        }));
 
         assert!(matches!(
             error,
@@ -49,19 +43,16 @@ mod when_persistent_node_ids_json_is_malformed {
 mod when_persistent_node_id_is_invalid {
     use super::*;
 
-    #[tokio::test]
-    async fn it_rejects_with_bad_request() {
+    #[test]
+    fn it_rejects_with_bad_request() {
         let vault = test_vault();
 
-        let error = rejection(
-            parse_params(RawParams {
-                token: vault.root_token,
-                peer_with_admin: false,
-                peer_with_persistent_nodes: true,
-                persistent_node_ids_json: r#"["not-a-peer-id"]"#.to_owned(),
-            })
-            .await,
-        );
+        let error = rejection(parse_params(RawParams {
+            token: vault.root_token,
+            peer_with_admin: false,
+            peer_with_persistent_nodes: true,
+            persistent_node_ids_json: r#"["not-a-peer-id"]"#.to_owned(),
+        }));
 
         assert!(matches!(
             error,
@@ -73,8 +64,8 @@ mod when_persistent_node_id_is_invalid {
 mod when_peer_with_persistent_nodes_is_false {
     use super::*;
 
-    #[tokio::test]
-    async fn it_ignores_persistent_node_ids_json() {
+    #[test]
+    fn it_ignores_persistent_node_ids_json() {
         let vault = test_vault();
 
         let params = parse_params(RawParams {
@@ -83,10 +74,9 @@ mod when_peer_with_persistent_nodes_is_false {
             peer_with_persistent_nodes: false,
             persistent_node_ids_json: "ignored-invalid-json".to_owned(),
         })
-        .await
         .unwrap();
 
-        assert_eq!(params.peers.len(), 1);
-        assert_eq!(params.peers[0].id.to_string(), vault.root_id);
+        assert!(params.peer_with_admin);
+        assert!(params.persistent_node_peers.is_empty());
     }
 }

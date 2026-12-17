@@ -3,11 +3,11 @@ mod validator;
 
 use iroh::EndpointAddr;
 use serde::Serialize;
-use vaultemort::identity;
+use vaultemort::{Member, identity};
 
 use crate::{
     repositories::vault,
-    utils::{validation, wasm_error::WasmError},
+    utils::{token, validation, wasm_error::WasmError},
 };
 use validator::parse_params;
 
@@ -23,6 +23,8 @@ pub struct GeneratedMember {
 
 #[cfg(test)]
 mod tests {
+    use vaultemort::usecases::publish_vault::Operation;
+
     use super::*;
     use crate::utils::test_support::*;
 

@@ -12,13 +12,15 @@ pub(super) struct Params {
     pub token: String,
     pub peers: Vec<EndpointAddr>,
     pub replica: Storage,
-    pub expected_version: VaultVersion,
+    pub expected_admins_version: u64,
+    pub expected_version: u64,
     pub changes: Vec<ChangeOperation>,
 }
 
 pub(super) async fn parse_params(raw_params: RawParams) -> Result<Params, WasmError> {
-    let _member = validation::parse_token(&raw_params.token)?;
+    validation::parse_token(&raw_params.token)?;
 
+    // Validate payload and peer IDs before syncing over the network.
     let changes: Vec<ChangeOperation> = serde_json::from_str(&raw_params.operations_json)
         .map_err(|error| WasmError::BadRequest(format!("Invalid operations payload: {error}")))?;
     if changes.is_empty() {
@@ -31,16 +33,12 @@ pub(super) async fn parse_params(raw_params: RawParams) -> Result<Params, WasmEr
     let replica = vault::sync_to_memory(peers.clone(), &raw_params.token).await?;
     vault::require_admin(&replica, &raw_params.token).await?;
 
-    let expected_version = VaultVersion {
-        admins_version: raw_params.expected_admins_version,
-        version: raw_params.expected_version,
-    };
-
     Ok(Params {
         token: raw_params.token,
         peers,
         replica,
-        expected_version,
+        expected_admins_version: raw_params.expected_admins_version,
+        expected_version: raw_params.expected_version,
         changes,
     })
 }

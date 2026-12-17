@@ -4,12 +4,17 @@ pub async fn publish_changes_usecase(raw_params: RawParams) -> UsecaseResult {
     let params = parse_params(raw_params).await?;
 
     let operations = to_operations(params.changes);
+    let expected_version = VaultVersion {
+        admins_version: params.expected_admins_version,
+        version: params.expected_version,
+    };
+
     let publication = vault::publish(
         params.replica,
         params.peers,
         params.token,
         operations,
-        params.expected_version,
+        expected_version,
     )
     .await?;
 

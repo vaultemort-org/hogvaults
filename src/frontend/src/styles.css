@@ -458,7 +458,7 @@ h3 { font-size: 15px; line-height: 1.35; font-weight: 600; }
   cursor: help;
 }
 .access-count:hover:not(:disabled) { background: transparent; color: var(--ink); }
-.secret-access, .node-removal, .persistent-node-badge, .member-id-wrap { position: relative; display: inline-flex; align-items: center; }
+.secret-access, .node-removal, .persistent-node-badge, .member-id-wrap, .node-status { position: relative; display: inline-flex; align-items: center; }
 .member-id-wrap { width: fit-content; cursor: help; }
 .persistent-node-badge { color: var(--muted); cursor: help; }
 .node-removal:has(:disabled) { cursor: not-allowed; }
@@ -482,7 +482,7 @@ h3 { font-size: 15px; line-height: 1.35; font-weight: 600; }
   font-size: 12px;
 }
 .row-tooltip.below { bottom: auto; top: 100%; }
-:is(.secret-access, .node-removal, .persistent-node-badge, .member-id-wrap):is(:hover, :focus-within) .row-tooltip { display: grid; }
+:is(.secret-access, .node-removal, .persistent-node-badge, .member-id-wrap, .node-status):is(:hover, :focus-within) .row-tooltip { display: grid; }
 .member-id-wrap .row-tooltip { bottom: auto; top: 100%; max-width: min(480px, calc(100vw - 80px)); }
 .member-id-wrap .row-tooltip code { white-space: normal; word-break: break-all; }
 .row-tooltip code { white-space: nowrap; font-size: 11px; }
@@ -514,6 +514,22 @@ h3 { font-size: 15px; line-height: 1.35; font-weight: 600; }
 .member-label { overflow-wrap: anywhere; font-weight: 500; font-size: 13.5px; }
 .member-label.unnamed { color: var(--muted); font-style: italic; font-weight: 400; }
 .member-id { color: var(--muted); font-size: 12px; }
+.node-status { cursor: help; flex-shrink: 0; }
+.node-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--muted);
+}
+.node-status-dot.online { background: var(--add-border); }
+.node-status-dot.offline { opacity: 0.45; }
+.node-status-dot.persistent-offline { background: var(--remove-border); }
+.node-status-dot.checking { animation: status-pulse 1.2s ease-in-out infinite; }
+.icon-btn .spin { animation: spin 0.9s linear infinite; }
+@keyframes status-pulse {
+  0%, 100% { opacity: 0.25; }
+  50% { opacity: 0.7; }
+}
 .copy-dropdown { position: relative; display: inline-flex; }
 .copy-menu {
   position: absolute;

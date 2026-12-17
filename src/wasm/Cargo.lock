@@ -1316,6 +1316,7 @@ name = "hogvaults-wasm"
 version = "2.0.0"
 dependencies = [
  "iroh",
+ "n0-future",
  "serde",
  "serde_json",
  "vaultemort",

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type
 import { createRoot } from "react-dom/client";
 import {
   ApiClientError,
+  checkNodesStatus,
   createPersistentNode,
   deletePersistentNode,
   errorMessage,
@@ -17,6 +18,7 @@ import {
   formatTimestamp,
   type EffectiveVault,
   type GeneratedMember,
+  type NodeStatus,
   type QueuedChange,
   type QueuedChangeInput,
   type VaultData,
@@ -42,6 +44,7 @@ const publicTabs: ReadonlyArray<[Tab, string]> = [["secrets", "Sign In"], ["guid
 const MODAL_FADE_MS = 150;
 const TOAST_DURATION_MS = 8000;
 const TOAST_EXIT_MS = 180;
+const NODE_STATUS_POLL_MS = 30000;
 
 const THEME_OVERRIDE_KEY = "hogvaults-theme-override";
 const prefersDark = window.matchMedia("(prefers-color-scheme: dark)");
@@ -171,6 +174,8 @@ function HogvaultsApp() {
   const [genPeerWithNodes, setGenPeerWithNodes] = useState(false);
   const [generatedMember, setGeneratedMember] = useState<GeneratedMember | null>(null);
   const [memberTokens, setMemberTokens] = useState<Record<string, string>>({});
+  const [nodeStatuses, setNodeStatuses] = useState<Record<string, NodeStatus>>({});
+  const [checkingNodes, setCheckingNodes] = useState(false);
 
   const [nodeToCreate, setNodeToCreate] = useState("");
   const [nodeTokenInput, setNodeTokenInput] = useState("");
@@ -182,6 +187,8 @@ function HogvaultsApp() {
   const changeSeq = useRef(1);
   const sessionSeq = useRef(1);
   const celebrateTimer = useRef<number | null>(null);
+  const statusCheckSession = useRef(0);
+  const probedNodeIdsRef = useRef<string[]>([]);
 
   const dismissToast = useCallback((id: number) => {
     setToasts((prev) => prev.map((item) => (item.id === id ? { ...item, dismissing: true } : item)));
@@ -256,6 +263,84 @@ function HogvaultsApp() {
     return Array.from(set).sort();
   }, [effective, memberTokens]);
 
+  const probedNodeIds = useMemo(() => {
+    if (!vault) {
+      return [];
+    }
+
+    const ids = new Set<string>([...knownMemberIds, ...vault.persistent_node_ids]);
+    ids.delete(vault.session_member_id);
+
+    return Array.from(ids).sort();
+  }, [vault, knownMemberIds]);
+
+  probedNodeIdsRef.current = probedNodeIds;
+
+  const checkNodeStatuses = useCallback(async (notifyOnError = false) => {
+    const ids = probedNodeIdsRef.current;
+    const activeSession = sessionSeq.current;
+    if (!token || ids.length === 0 || statusCheckSession.current === activeSession) {
+      return;
+    }
+
+    statusCheckSession.current = activeSession;
+    setCheckingNodes(true);
+
+    try {
+      const results = await checkNodesStatus(token, ids);
+      if (sessionSeq.current !== activeSession) {
+        return;
+      }
+
+      const checkedAt = Math.floor(Date.now() / 1000);
+      setNodeStatuses((prev) => {
+        const next = { ...prev };
+        for (const [id, online] of Object.entries(results)) {
+          let state: NodeStatus["state"] = "offline";
+          let lastOnlineAt = prev[id]?.lastOnlineAt ?? null;
+          if (online) {
+            state = "online";
+            lastOnlineAt = checkedAt;
+          }
+
+          next[id] = { state, checkedAt, lastOnlineAt };
+        }
+        return next;
+      });
+    } catch (error) {
+      if (notifyOnError && sessionSeq.current === activeSession) {
+        pushToast("error", errorMessage(error, "Failed to check node status."));
+      }
+    } finally {
+      if (statusCheckSession.current === activeSession) {
+        statusCheckSession.current = 0;
+        if (sessionSeq.current === activeSession) {
+          setCheckingNodes(false);
+        }
+      }
+    }
+  }, [token, pushToast]);
+
+  const vaultId = vault?.vault_id ?? "";
+
+  useEffect(() => {
+    if (!vaultId || tab !== "members") {
+      return;
+    }
+
+    void checkNodeStatuses();
+
+    const interval = window.setInterval(() => {
+      if (!document.hidden) {
+        void checkNodeStatuses();
+      }
+    }, NODE_STATUS_POLL_MS);
+
+    return () => {
+      window.clearInterval(interval);
+    };
+  }, [vaultId, tab, checkNodeStatuses]);
+
   async function handleLogin(event: FormEvent) {
     event.preventDefault();
     const trimmed = tokenInput.trim();
@@ -273,6 +358,8 @@ function HogvaultsApp() {
       setIsStale(false);
       setQueue([]);
       setMemberTokens({});
+      setNodeStatuses({});
+      setCheckingNodes(false);
       pushToast("success", "Signed in to Hogvaults.");
     } catch (error) {
       pushToast("error", errorMessage(error, "Sign in failed."));
@@ -292,6 +379,8 @@ function HogvaultsApp() {
     setIsStale(false);
     setQueue([]);
     setMemberTokens({});
+    setNodeStatuses({});
+    setCheckingNodes(false);
     setBusy(false);
     setIsPublishing(false);
     setCelebratingUids(new Set());
@@ -820,7 +909,10 @@ function HogvaultsApp() {
                 labels={effective.labels}
                 persistentNodeIds={vault.persistent_node_ids}
                 memberTokens={memberTokens}
+                nodeStatuses={nodeStatuses}
+                checkingNodes={checkingNodes}
                 busy={busy}
+                onCheckNodeStatuses={() => void checkNodeStatuses(true)}
                 onOpenGenerate={handleOpenGenerateMember}
                 onOpenGrant={handleOpenGrantMember}
                 onQueueRevoke={handleQueueRevokeMember}

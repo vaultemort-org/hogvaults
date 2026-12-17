@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { shortId, type MemberRowState } from "./api";
+import { formatTimestamp, shortId, type MemberRowState, type NodeStatus } from "./api";
 import { positionRowTooltip } from "./rowTooltip";
 
 type MembersViewProps = {
@@ -10,7 +10,10 @@ type MembersViewProps = {
   labels: Record<string, string>;
   persistentNodeIds: string[];
   memberTokens: Record<string, string>;
+  nodeStatuses: Record<string, NodeStatus>;
+  checkingNodes: boolean;
   busy: boolean;
+  onCheckNodeStatuses: () => void;
   onOpenGenerate: () => void;
   onOpenGrant: (prefillPath?: string, prefillMemberId?: string) => void;
   onQueueRevoke: (path: string, id: string) => void;
@@ -28,7 +31,10 @@ export function MembersView({
   labels,
   persistentNodeIds,
   memberTokens,
+  nodeStatuses,
+  checkingNodes,
   busy,
+  onCheckNodeStatuses,
   onOpenGenerate,
   onOpenGrant,
   onQueueRevoke,
@@ -116,6 +122,67 @@ export function MembersView({
     );
   }
 
+  function describeNodeStatus(
+    id: string,
+    isSession: boolean,
+    isPersistent: boolean,
+  ): { dotClass: string; label: string; tooltip: string } {
+    if (isSession) {
+      return { dotClass: "online", label: "Online", tooltip: "Online (this session)." };
+    }
+
+    const status = nodeStatuses[id];
+    if (!status) {
+      return { dotClass: "checking", label: "Checking node status", tooltip: "Checking node status…" };
+    }
+
+    const checked = formatTimestamp(status.checkedAt);
+    if (status.state === "online") {
+      return { dotClass: "online", label: "Online", tooltip: `Online — checked ${checked}.` };
+    }
+
+    let suffix = "";
+    if (status.lastOnlineAt !== null) {
+      suffix = ` Last seen ${formatTimestamp(status.lastOnlineAt)}.`;
+    }
+
+    if (isPersistent) {
+      return {
+        dotClass: "persistent-offline",
+        label: "Unreachable",
+        tooltip: `Unreachable — checked ${checked}.${suffix}`,
+      };
+    }
+
+    return {
+      dotClass: "offline",
+      label: "Offline",
+      tooltip: `Offline — checked ${checked}. Interval and relay-disabled nodes appear offline.${suffix}`,
+    };
+  }
+
+  function nodeStatusBadge(id: string, key: string, isSession: boolean, isPersistent: boolean) {
+    const { dotClass, label, tooltip } = describeNodeStatus(id, isSession, isPersistent);
+    const tooltipId = `node-status-${key}`;
+
+    return (
+      <span
+        className="node-status"
+        role="img"
+        tabIndex={0}
+        aria-label={label}
+        aria-describedby={tooltipId}
+        onMouseEnter={positionRowTooltip}
+        onFocus={positionRowTooltip}
+      >
+        <span className={`node-status-dot ${dotClass}`} aria-hidden="true" />
+        <span role="tooltip" id={tooltipId} className="row-tooltip">
+          {tooltip}
+        </span>
+      </span>
+    );
+  }
+
   function memberRow(id: string, key: string, state: MemberRowState, action: ReactNode) {
     const label = labels[id] ?? "";
     const isSession = id === sessionMemberId;
@@ -128,6 +195,7 @@ export function MembersView({
       <div key={key} className={`member-item state-${rowState}`}>
         <div className="member-info">
           <div className="member-title-row">
+            {nodeStatusBadge(id, key, isSession, isPersistent)}
             <span className={label ? "member-label" : "member-label unnamed"}>
               {label || "Unlabeled node"}
             </span>
@@ -316,6 +384,21 @@ export function MembersView({
       <div className="controls-bar">
         <h2>Member Access Grants</h2>
         <div className="actions">
+          <button
+            type="button"
+            className="icon-btn"
+            title="Check Node Status"
+            aria-label="Check Node Status"
+            disabled={checkingNodes}
+            onClick={onCheckNodeStatuses}
+          >
+            <svg className={checkingNodes ? "spin" : undefined} width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+              <path d="M3 3v5h5" />
+              <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+              <path d="M16 16h5v5" />
+            </svg>
+          </button>
           <button type="button" onClick={() => onOpenGrant("/")}>
             Grant Access
           </button>
@@ -354,24 +437,24 @@ export function MembersView({
         )}
       </div>
 
-      <div className="path-group">
-        <div className="path-group-header">
-          <div className="path-group-toggle static">
-            <span className="path-group-name">(no access)</span>
+      {noAccessIds.length > 0 && (
+        <div className="path-group">
+          <div className="path-group-header">
+            <div className="path-group-toggle static">
+              <span className="path-group-name">(no access)</span>
+            </div>
+            <button
+              type="button"
+              className="icon-btn"
+              title="Generate Member Without Access"
+              aria-label="Generate Member Without Access"
+              disabled={busy}
+              onClick={onOpenGenerate}
+            >
+              +
+            </button>
           </div>
-          <button
-            type="button"
-            className="icon-btn"
-            title="Generate Member Without Access"
-            aria-label="Generate Member Without Access"
-            disabled={busy}
-            onClick={onOpenGenerate}
-          >
-            +
-          </button>
-        </div>
 
-        {noAccessIds.length > 0 && (
           <div className="secret-table">
             {noAccessIds.map((id) => memberRow(
               id,
@@ -386,8 +469,8 @@ export function MembersView({
               </button>,
             ))}
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {paths.length === 0 ? (
         <div className="empty-card">

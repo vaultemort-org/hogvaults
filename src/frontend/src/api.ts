@@ -1,5 +1,6 @@
 import initWasm, {
   fetch_vault as wasmFetchVault,
+  check_nodes_status as wasmCheckNodesStatus,
   member_id as wasmMemberId,
   generate_member as wasmGenerateMember,
   publish_changes as wasmPublishChanges,
@@ -45,6 +46,12 @@ export type QueuedChangeInput =
 
 export type SecretRowState = "unchanged" | "added" | "modified" | "deleted";
 export type MemberRowState = "unchanged" | "added" | "removed";
+
+export type NodeStatus = {
+  state: "online" | "offline";
+  checkedAt: number;
+  lastOnlineAt: number | null;
+};
 
 export type EffectiveVault = {
   labels: Record<string, string>;
@@ -241,6 +248,20 @@ export async function generateMember(
     id: generated.id,
     token: generated.token,
   };
+}
+
+export async function checkNodesStatus(
+  token: string,
+  nodeIds: string[],
+): Promise<Record<string, boolean>> {
+  await ensureWasm();
+
+  try {
+    const raw = await wasmCheckNodesStatus(token, JSON.stringify(nodeIds));
+    return JSON.parse(raw) as Record<string, boolean>;
+  } catch (error) {
+    throw toWasmClientError(error);
+  }
 }
 
 export async function createPersistentNode(

@@ -10,6 +10,7 @@ import {
   isValidDirectoryPath,
   isValidSecretPath,
   isValidSegment,
+  parsePeerIds,
   publishChanges,
   replayQueue,
   shortId,
@@ -152,6 +153,9 @@ function HogvaultsApp() {
   const [theme, setTheme] = useState<"light" | "dark">(initialTheme);
   const [token, setToken] = useState("");
   const [tokenInput, setTokenInput] = useState("");
+  const [showExtraPeers, setShowExtraPeers] = useState(false);
+  const [extraPeersInput, setExtraPeersInput] = useState("");
+  const [extraPeers, setExtraPeers] = useState<string[]>([]);
   const [tab, setTab] = useState<Tab>("secrets");
   const [vault, setVault] = useState<VaultData | null>(null);
   const [isStale, setIsStale] = useState(false);
@@ -348,12 +352,25 @@ function HogvaultsApp() {
       return;
     }
 
+    let peerIds: string[] = [];
+    if (showExtraPeers) {
+      const parsed = parsePeerIds(extraPeersInput);
+      if (parsed.hasInvalid) {
+        pushToast("error", "Peer IDs must be 64-character hex node IDs.");
+        return;
+      }
+      peerIds = parsed.peerIds;
+    }
+
     setBusy(true);
     try {
-      const loaded = await fetchVault(trimmed);
+      const loaded = await fetchVault(trimmed, peerIds);
       sessionSeq.current += 1;
       setToken(trimmed);
       setTokenInput("");
+      setExtraPeers(peerIds);
+      setShowExtraPeers(false);
+      setExtraPeersInput("");
       setVault(loaded);
       setIsStale(false);
       setQueue([]);
@@ -375,6 +392,9 @@ function HogvaultsApp() {
       celebrateTimer.current = null;
     }
     setToken("");
+    setExtraPeers([]);
+    setShowExtraPeers(false);
+    setExtraPeersInput("");
     setVault(null);
     setIsStale(false);
     setQueue([]);
@@ -396,7 +416,7 @@ function HogvaultsApp() {
     const activeSession = sessionSeq.current;
     setBusy(true);
     try {
-      const loaded = await fetchVault(token);
+      const loaded = await fetchVault(token, extraPeers);
       if (sessionSeq.current !== activeSession) {
         return;
       }
@@ -596,7 +616,12 @@ function HogvaultsApp() {
     const activeSession = sessionSeq.current;
     setBusy(true);
     try {
-      const persistentNodeIds = await createPersistentNode(token, trimmedToken, nodeToCreate || undefined);
+      const persistentNodeIds = await createPersistentNode(
+        token,
+        trimmedToken,
+        nodeToCreate || undefined,
+        extraPeers,
+      );
       if (sessionSeq.current !== activeSession) {
         return;
       }
@@ -625,7 +650,7 @@ function HogvaultsApp() {
     const activeSession = sessionSeq.current;
     setBusy(true);
     try {
-      const persistentNodeIds = await deletePersistentNode(token, nodeToRemove);
+      const persistentNodeIds = await deletePersistentNode(token, nodeToRemove, extraPeers);
       if (sessionSeq.current !== activeSession) {
         return;
       }
@@ -659,6 +684,7 @@ function HogvaultsApp() {
         vault.version,
         queue,
         vault.persistent_node_ids,
+        extraPeers,
       );
     } catch (error) {
       if (sessionSeq.current !== activeSession) {
@@ -681,7 +707,7 @@ function HogvaultsApp() {
     }
 
     setIsPublishing(false);
-    const nextVault = await fetchVault(token).catch(() => null);
+    const nextVault = await fetchVault(token, extraPeers).catch(() => null);
     if (sessionSeq.current !== activeSession) {
       return;
     }
@@ -828,11 +854,11 @@ function HogvaultsApp() {
         <main id="main" className="login">
           <h1>Sign in to Hogvaults.</h1>
           <p className="muted">
-            Paste your admin <code>VAULTEMORT_TOKEN</code> to decrypt, manage, and sign vault updates.
+            Paste your <code>VAULTEMORT_TOKEN</code> to decrypt readable secrets, or manage and sign updates as an admin.
           </p>
           <form onSubmit={handleLogin}>
             <label>
-              Admin Token
+              Vaultemort Token
               <input
                 type="password"
                 autoComplete="off"
@@ -843,6 +869,32 @@ function HogvaultsApp() {
                 onChange={(event) => setTokenInput(event.target.value)}
               />
             </label>
+            <label className="checkbox-row checkbox-muted">
+              <input
+                type="checkbox"
+                checked={showExtraPeers}
+                onChange={(event) => {
+                  const checked = event.target.checked;
+                  setShowExtraPeers(checked);
+                  if (!checked) {
+                    setExtraPeersInput("");
+                  }
+                }}
+              />
+              Additional Handshake Peers
+            </label>
+            {showExtraPeers && (
+              <textarea
+                rows={2}
+                autoFocus
+                autoComplete="off"
+                spellCheck={false}
+                aria-label="Additional Handshake Peers"
+                placeholder="Peer node IDs (comma or newline separated)"
+                value={extraPeersInput}
+                onChange={(event) => setExtraPeersInput(event.target.value)}
+              />
+            )}
             <button type="submit" className="primary" disabled={busy}>
               {busy ? "Syncing with Peers…" : "Open Vault"}
             </button>
@@ -852,7 +904,7 @@ function HogvaultsApp() {
           </p>
         </main>
       ) : (
-        <main id="main" className="dashboard">
+        <main id="main" className={vault.is_admin ? "dashboard" : "dashboard read-only"}>
           <div key={tab} className="dashboard-main">
             {isStale && (
               <div className="stale-banner" role="alert">
@@ -887,6 +939,7 @@ function HogvaultsApp() {
 
             {tab === "secrets" && (
               <SecretsView
+                isAdmin={vault.is_admin}
                 secrets={effective.secrets}
                 secretStates={effective.secretStates}
                 members={vault.members}
@@ -902,7 +955,10 @@ function HogvaultsApp() {
 
             {tab === "members" && (
               <MembersView
+                isAdmin={vault.is_admin}
                 sessionMemberId={vault.session_member_id}
+                rootId={vault.root_id}
+                adminIds={vault.admin_ids}
                 savedLabels={vault.labels}
                 members={effective.members}
                 memberStates={effective.memberStates}
@@ -919,7 +975,11 @@ function HogvaultsApp() {
                 onQueueLabel={handleQueueLabel}
                 onCreateNode={(id) => {
                   setNodeToCreate(id);
-                  setNodeTokenInput(memberTokens[id] ?? "");
+                  let prefillToken = memberTokens[id] ?? "";
+                  if (id === vault.session_member_id) {
+                    prefillToken = token;
+                  }
+                  setNodeTokenInput(prefillToken);
                   setModal("create-node");
                 }}
                 onRemoveNode={(id) => {
@@ -931,21 +991,23 @@ function HogvaultsApp() {
             )}
           </div>
 
-          <QueueSidebar
-            queue={queue}
-            labels={effective.labels}
-            stale={isStale}
-            busy={busy}
-            publishing={isPublishing}
-            celebratingUids={celebratingUids}
-            onRemove={handleRemoveQueued}
-            onClear={() => setQueue([])}
-            onApprove={() => setModal("approve")}
-          />
+          {vault.is_admin && (
+            <QueueSidebar
+              queue={queue}
+              labels={effective.labels}
+              stale={isStale}
+              busy={busy}
+              publishing={isPublishing}
+              celebratingUids={celebratingUids}
+              onRemove={handleRemoveQueued}
+              onClear={() => setQueue([])}
+              onApprove={() => setModal("approve")}
+            />
+          )}
         </main>
       )}
 
-      {shownModal === "create-secret" && (
+      {vault?.is_admin && shownModal === "create-secret" && (
         <Modal notifications={notifications} title="New Secret" busy={busy} closing={modal === null} onClose={() => setModal(null)}>
           <form onSubmit={handleCreateSecretSubmit}>
             <label>
@@ -999,7 +1061,7 @@ function HogvaultsApp() {
         </Modal>
       )}
 
-      {shownModal === "generate-member" && (
+      {vault?.is_admin && shownModal === "generate-member" && (
         <Modal notifications={notifications} title="Generate Member Token" busy={busy} closing={modal === null} onClose={() => setModal(null)}>
           {generatedMember ? (
             <div className="token-result">
@@ -1096,7 +1158,7 @@ function HogvaultsApp() {
         </Modal>
       )}
 
-      {shownModal === "grant-member" && (
+      {vault?.is_admin && shownModal === "grant-member" && (
         <Modal notifications={notifications} title="Grant Access" busy={busy} closing={modal === null} onClose={() => setModal(null)}>
           <form onSubmit={handleGrantMemberSubmit}>
             <label>
@@ -1151,7 +1213,7 @@ function HogvaultsApp() {
         </Modal>
       )}
 
-      {shownModal === "create-node" && (
+      {vault?.is_admin && shownModal === "create-node" && (
         <Modal notifications={notifications} title="Run Persistent Node?" busy={busy} closing={modal === null} onClose={() => setModal(null)}>
           <form onSubmit={handleCreateNode}>
             <p>
@@ -1162,6 +1224,11 @@ function HogvaultsApp() {
               )}
               It will stay online and sync vault updates automatically.
             </p>
+            {(nodeToCreate === vault.session_member_id || vault.admin_ids.includes(nodeToCreate)) && (
+              <p className="hint">
+                This stores an admin token on this server&apos;s persistent volume.
+              </p>
+            )}
             <label>
               Member VAULTEMORT_TOKEN
               <input
@@ -1185,7 +1252,7 @@ function HogvaultsApp() {
         </Modal>
       )}
 
-      {shownModal === "remove-node" && (
+      {vault?.is_admin && shownModal === "remove-node" && (
         <Modal notifications={notifications} title="Remove Persistent Node?" busy={busy} closing={modal === null} onClose={() => setModal(null)}>
           <form onSubmit={handleRemoveNode}>
             <p>
@@ -1202,7 +1269,7 @@ function HogvaultsApp() {
         </Modal>
       )}
 
-      {shownModal === "approve" && (
+      {vault?.is_admin && shownModal === "approve" && (
         <Modal notifications={notifications} title="Confirm & Publish Changes" busy={busy} closing={modal === null} onClose={() => setModal(null)}>
           <p className="muted">
             Publish <strong>{queue.length}</strong> queued {queue.length === 1 ? "change" : "changes"} in order?

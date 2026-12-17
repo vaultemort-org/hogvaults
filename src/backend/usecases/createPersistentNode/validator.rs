@@ -40,13 +40,6 @@ pub(super) async fn parse_params(raw_params: RawParams) -> Result<Params, ApiErr
         ));
     }
 
-    let admins = vaultemort_adapter::admins(&replica, &verified.sync_token).await?;
-    if admins.contains(&node_id) {
-        return Err(ApiError::BadRequest(
-            "Persistent nodes cannot use an admin token.".to_owned(),
-        ));
-    }
-
     let existing =
         persistent_node::ids_in_vault(&raw_params.volume_path, &verified.root, &verified.topic)?;
     if existing.contains(&node_id) {

@@ -4,6 +4,7 @@ import { positionRowTooltip } from "./rowTooltip";
 import { TrashIcon } from "./TrashIcon";
 
 type SecretsViewProps = {
+  isAdmin: boolean;
   secrets: Record<string, string>;
   secretStates: Record<string, SecretRowState>;
   members: Record<string, string[]>;
@@ -24,6 +25,7 @@ type SecretEntry = {
 };
 
 export function SecretsView({
+  isAdmin,
   secrets,
   secretStates,
   members,
@@ -140,18 +142,26 @@ export function SecretsView({
             <kbd className="search-kbd" aria-hidden="true">/</kbd>
           )}
         </div>
-        <button type="button" className="primary" onClick={() => onOpenCreate("/")}>
-          New Secret
-        </button>
+        {isAdmin && (
+          <button type="button" className="primary" onClick={() => onOpenCreate("/")}>
+            New Secret
+          </button>
+        )}
       </div>
 
       {totalCount === 0 ? (
         <div className="empty-card">
-          <h2>No secrets yet</h2>
-          <p className="muted">Add a secret to get started.</p>
-          <button type="button" className="primary" onClick={() => onOpenCreate("/")}>
-            Create Secret
-          </button>
+          <h2>{isAdmin ? "No secrets yet" : "No readable secrets"}</h2>
+          <p className="muted">
+            {isAdmin
+              ? "Add a secret to get started."
+              : "This member does not have access to any secrets yet."}
+          </p>
+          {isAdmin && (
+            <button type="button" className="primary" onClick={() => onOpenCreate("/")}>
+              Create Secret
+            </button>
+          )}
         </div>
       ) : groups.length === 0 ? (
         <div className="empty-card">
@@ -182,15 +192,17 @@ export function SecretsView({
                       <span className="changed-pill">{changedCount} queued</span>
                     )}
                   </button>
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    title={`Add Secret in ${path}`}
-                    aria-label={`Add Secret in ${path}`}
-                    onClick={() => onOpenCreate(path)}
-                  >
-                    +
-                  </button>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      title={`Add Secret in ${path}`}
+                      aria-label={`Add Secret in ${path}`}
+                      onClick={() => onOpenCreate(path)}
+                    >
+                      +
+                    </button>
+                  )}
                 </div>
 
                 {!isCollapsed && (
@@ -352,29 +364,33 @@ export function SecretsView({
                                     <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
                                   </svg>
                                 </button>
-                                <button
-                                  type="button"
-                                  className="icon-btn icon-edit"
-                                  title="Edit Value"
-                                  aria-label={`Edit ${entry.fullPath}`}
-                                  onClick={() => setEdit({ path: entry.fullPath, value: null, visible: true })}
-                                >
-                                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                    <path d="M12 20h9" />
-                                    <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z" />
-                                  </svg>
-                                </button>
+                                {isAdmin && (
+                                  <button
+                                    type="button"
+                                    className="icon-btn icon-edit"
+                                    title="Edit Value"
+                                    aria-label={`Edit ${entry.fullPath}`}
+                                    onClick={() => setEdit({ path: entry.fullPath, value: null, visible: true })}
+                                  >
+                                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                      <path d="M12 20h9" />
+                                      <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                                    </svg>
+                                  </button>
+                                )}
                               </>
                             )}
-                            <button
-                              type="button"
-                              className="icon-btn icon-danger"
-                              title="Queue Removal"
-                              aria-label={`Delete ${entry.fullPath}`}
-                              onClick={() => onQueueDelete(entry.fullPath)}
-                            >
-                              <TrashIcon />
-                            </button>
+                            {isAdmin && (
+                              <button
+                                type="button"
+                                className="icon-btn icon-danger"
+                                title="Queue Removal"
+                                aria-label={`Delete ${entry.fullPath}`}
+                                onClick={() => onQueueDelete(entry.fullPath)}
+                              >
+                                <TrashIcon />
+                              </button>
+                            )}
                           </div>
                         </div>
                       );

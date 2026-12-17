@@ -437,24 +437,24 @@ export function MembersView({
         )}
       </div>
 
-      <div className="path-group">
-        <div className="path-group-header">
-          <div className="path-group-toggle static">
-            <span className="path-group-name">(no access)</span>
+      {noAccessIds.length > 0 && (
+        <div className="path-group">
+          <div className="path-group-header">
+            <div className="path-group-toggle static">
+              <span className="path-group-name">(no access)</span>
+            </div>
+            <button
+              type="button"
+              className="icon-btn"
+              title="Generate Member Without Access"
+              aria-label="Generate Member Without Access"
+              disabled={busy}
+              onClick={onOpenGenerate}
+            >
+              +
+            </button>
           </div>
-          <button
-            type="button"
-            className="icon-btn"
-            title="Generate Member Without Access"
-            aria-label="Generate Member Without Access"
-            disabled={busy}
-            onClick={onOpenGenerate}
-          >
-            +
-          </button>
-        </div>
 
-        {noAccessIds.length > 0 && (
           <div className="secret-table">
             {noAccessIds.map((id) => memberRow(
               id,
@@ -469,8 +469,8 @@ export function MembersView({
               </button>,
             ))}
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {paths.length === 0 ? (
         <div className="empty-card">

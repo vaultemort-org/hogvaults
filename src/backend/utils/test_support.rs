@@ -21,10 +21,13 @@ use vaultemort::{
 };
 
 use crate::{
-    repositories::agent::{self, Agents},
+    repositories::{
+        agent::{self, Agents},
+        vault,
+    },
     utils::{
         admin_auth::{self, SignedAdminRequest},
-        validation, vaultemort_adapter,
+        validation,
     },
     utils::{api_error::ApiError, app_state::AppState},
 };
@@ -168,14 +171,9 @@ pub(crate) async fn online_vault(volume: &mut TestVolume) -> TestPeer {
     let peer = seeded_peer(volume).await;
     volume.network.peers = vec![peer.address.clone()];
     volume.network.check_timeout = Duration::from_secs(10);
-    volume.replica = Storage::memory();
-    vaultemort_adapter::sync(
-        &volume.replica,
-        volume.network.clone(),
-        volume.root_token.clone(),
-    )
-    .await
-    .unwrap();
+    volume.replica = vault::sync_to_memory(volume.network.clone(), &volume.root_token)
+        .await
+        .unwrap();
 
     peer
 }

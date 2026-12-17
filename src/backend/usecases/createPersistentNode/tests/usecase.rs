@@ -39,7 +39,7 @@ mod when_creating_a_persistent_node {
         let mut volume = volume();
         create_vault(&volume).await;
         let peer = serve(&mut volume).await;
-        let root_id = vaultemort_adapter::member_id(&volume.root_token).unwrap();
+        let root_id = validation::token_member_id(&volume.root_token).unwrap();
 
         let created = create_persistent_node_usecase(RawParams {
             auth: Some(sign_admin_auth(&volume.root_token, "create_node", &root_id)),

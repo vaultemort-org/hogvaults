@@ -13,9 +13,7 @@ mod when_a_peer_serves_the_vault {
         stop_agent(peer).await;
         let replica = result.unwrap();
         assert!(matches!(replica, Storage::Memory(_)));
-        let admins = vaultemort_adapter::admins(&replica, &volume.root_token)
-            .await
-            .unwrap();
+        let admins = admins(&replica, &volume.root_token).await.unwrap();
         assert_eq!(admins.len(), 1);
     }
 }
@@ -42,12 +40,8 @@ mod when_an_admin_is_revoked_between_requests {
             .unwrap();
 
         stop_agent(peer).await;
-        let original = vaultemort_adapter::admins(&first, &admin.token)
-            .await
-            .unwrap();
-        let current = vaultemort_adapter::admins(&second, &admin.token)
-            .await
-            .unwrap();
+        let original = admins(&first, &admin.token).await.unwrap();
+        let current = admins(&second, &admin.token).await.unwrap();
         assert!(original.contains(&admin.id));
         assert!(!current.contains(&admin.id));
     }

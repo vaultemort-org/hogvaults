@@ -9,13 +9,16 @@ use std::{
 use iroh::EndpointAddr;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
-use vaultemort::{NetworkConfig, Storage};
-
-use crate::utils::{
-    api_error::ApiError,
-    validation,
-    vaultemort_adapter::{self, AgentExit},
+use vaultemort::{
+    NetworkConfig, Storage, SyncOptions, UsecaseError,
+    usecases::{
+        start_agent::{self, SyncMode, start_agent_usecase},
+        sync_vault::AgentEvent,
+        vault_status::ParamError,
+    },
 };
+
+use crate::utils::validation;
 
 pub use main::{add_local_persistent_nodes_to_network, start, stop, stop_all};
 
@@ -33,7 +36,10 @@ mod tests {
     use super::*;
     use tokio::time;
 
-    use crate::{repositories::persistent_node, utils::test_support::*};
+    use crate::{
+        repositories::{persistent_node, vault},
+        utils::test_support::*,
+    };
 
     mod add_local_persistent_nodes_to_network;
     mod start;

@@ -14,7 +14,7 @@ mod when_checking_admin_access {
         let replica = sync_to_memory(volume.network.clone(), &worker.token)
             .await
             .unwrap();
-        let root_id = vaultemort_adapter::member_id(&volume.root_token).unwrap();
+        let root_id = validation::token_member_id(&volume.root_token).unwrap();
 
         require_admin(&replica, &worker.token, &root_id)
             .await

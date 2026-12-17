@@ -31,3 +31,14 @@ mod token_parts {
         );
     }
 }
+
+mod token_member_id {
+    use super::*;
+
+    #[test]
+    fn it_rejects_malformed_tokens() {
+        let error = rejection(validation::token_member_id("bad-token"));
+
+        assert!(matches!(error, ApiError::BadRequest(_)));
+    }
+}

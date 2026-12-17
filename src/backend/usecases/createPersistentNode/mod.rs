@@ -11,7 +11,7 @@ use crate::{
         agent::{self, Agents},
         persistent_node, vault,
     },
-    utils::{admin_auth, api_error::ApiError, validation, vaultemort_adapter},
+    utils::{admin_auth, api_error::ApiError, validation},
 };
 use validator::parse_params;
 

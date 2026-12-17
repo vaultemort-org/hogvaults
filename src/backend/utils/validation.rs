@@ -1,3 +1,5 @@
+use vaultemort::identity;
+
 use crate::utils::api_error::ApiError;
 
 // Vaultemort tokens encode root.[peers.]topic.key.
@@ -7,6 +9,14 @@ pub fn token_root(token: &str) -> &str {
 
 pub fn token_topic(token: &str) -> &str {
     token.rsplit('.').nth(1).unwrap_or_default()
+}
+
+pub fn token_member_id(token: &str) -> Result<String, ApiError> {
+    let member = identity::parse_token(Some(token))
+        .map_err(|_| ApiError::BadRequest("Invalid Vaultemort token.".to_owned()))?;
+
+    let id = identity::id(&member).to_string();
+    Ok(id)
 }
 
 pub fn member_id(member_id: &str) -> Result<(), ApiError> {

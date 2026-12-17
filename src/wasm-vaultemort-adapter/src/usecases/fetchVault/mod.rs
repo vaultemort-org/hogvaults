@@ -29,6 +29,7 @@ pub struct VaultSnapshot {
     pub secrets: BTreeMap<String, String>,
     pub members: BTreeMap<String, Vec<String>>,
     pub labels: BTreeMap<String, String>,
+    pub encrypted_vault: String,
 }
 
 #[cfg(test)]

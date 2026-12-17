@@ -6,6 +6,7 @@ use iroh::EndpointAddr;
 use vaultemort::{
     Member, NetworkConfig, Storage, SyncOptions, UsecaseError, VaultVersion,
     usecases::{
+        export_vault::{self, export_vault_usecase},
         generate_member_id::{self, generate_member_id_usecase},
         list_admins::{self, list_admins_usecase},
         list_labels::{self, list_labels_usecase},
@@ -33,11 +34,13 @@ pub struct VaultData {
     pub secrets: BTreeMap<String, String>,
     pub members: BTreeMap<String, Vec<String>>,
     pub labels: BTreeMap<String, String>,
+    pub encrypted_vault: String,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vaultemort::SignedVault;
     use crate::utils::test_support::*;
 
     mod read_snapshot;

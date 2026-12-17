@@ -9,6 +9,9 @@ import initWasm, {
 
 export type VaultData = {
   session_member_id: string;
+  root_id: string;
+  admin_ids: string[];
+  is_admin: boolean;
   vault_id: string;
   admins_version: number;
   version: number;
@@ -115,18 +118,53 @@ function toWasmClientError(error: unknown): ApiClientError {
   return new ApiClientError(500, "internal_error", raw || "Operation failed.");
 }
 
+export function parsePeerIds(raw: string): { peerIds: string[]; hasInvalid: boolean } {
+  const seen = new Set<string>();
+  const peerIds: string[] = [];
+
+  for (const part of raw.trim().split(/[\s,]+/)) {
+    const id = part.toLowerCase();
+    if (!id) {
+      continue;
+    }
+    if (!/^[0-9a-f]{64}$/.test(id)) {
+      return { peerIds: [], hasInvalid: true };
+    }
+    if (!seen.has(id)) {
+      seen.add(id);
+      peerIds.push(id);
+    }
+  }
+
+  return { peerIds, hasInvalid: false };
+}
+
+function uniqueRemotePeers(peerGroups: string[][], sessionMemberId: string): string[] {
+  const peers = new Set<string>();
+  for (const group of peerGroups) {
+    for (const id of group) {
+      if (id !== sessionMemberId) {
+        peers.add(id);
+      }
+    }
+  }
+
+  return Array.from(peers);
+}
+
 async function signedNodeRequest<T>(
   path: string,
   token: string,
   action: string,
   payload: string,
-  options: { method?: string; body?: unknown } = {},
+  options: { method?: string; body?: unknown; extraPeers?: string[] } = {},
 ): Promise<T> {
   await ensureWasm();
 
   let authHeader: string;
   try {
-    authHeader = wasmSignAdminRequest(token, action, payload);
+    const extraPeersJson = JSON.stringify(options.extraPeers ?? []);
+    authHeader = wasmSignAdminRequest(token, action, payload, extraPeersJson);
   } catch (error) {
     throw toWasmClientError(error);
   }
@@ -169,24 +207,50 @@ async function signedNodeRequest<T>(
   return parsed as T;
 }
 
-export async function fetchVault(token: string): Promise<VaultData> {
-  const persistentNodeIds = await signedNodeRequest<string[]>(
-    "/api/nodes",
-    token,
-    "list_nodes",
-    "",
-  );
+export async function fetchVault(token: string, extraPeers: string[] = []): Promise<VaultData> {
+  await ensureWasm();
 
+  let sessionMemberId: string;
   try {
-    const raw = await wasmFetchVault(token, JSON.stringify(persistentNodeIds));
-    const snapshot = JSON.parse(raw) as Omit<VaultData, "persistent_node_ids">;
-    return {
-      ...snapshot,
-      persistent_node_ids: persistentNodeIds,
-    };
+    sessionMemberId = JSON.parse(wasmMemberId(token)) as string;
   } catch (error) {
     throw toWasmClientError(error);
   }
+
+  let persistentNodeIds: string[] = [];
+  let nodesAuthError: ApiClientError | null = null;
+  try {
+    persistentNodeIds = await signedNodeRequest<string[]>(
+      "/api/nodes",
+      token,
+      "list_nodes",
+      "",
+      { extraPeers },
+    );
+  } catch (error) {
+    if (!(error instanceof ApiClientError && error.status === 401)) {
+      throw error;
+    }
+    nodesAuthError = error;
+  }
+
+  const syncPeers = uniqueRemotePeers([extraPeers, persistentNodeIds], sessionMemberId);
+  let snapshot: Omit<VaultData, "persistent_node_ids">;
+  try {
+    const raw = await wasmFetchVault(token, JSON.stringify(syncPeers));
+    snapshot = JSON.parse(raw) as Omit<VaultData, "persistent_node_ids">;
+  } catch (error) {
+    throw toWasmClientError(error);
+  }
+
+  if (snapshot.is_admin && nodesAuthError) {
+    throw nodesAuthError;
+  }
+
+  return {
+    ...snapshot,
+    persistent_node_ids: persistentNodeIds,
+  };
 }
 
 export async function publishChanges(
@@ -195,6 +259,7 @@ export async function publishChanges(
   expectedVersion: number,
   queue: QueuedChange[],
   persistentNodeIds: string[],
+  extraPeers: string[] = [],
 ): Promise<PublishResult> {
   await ensureWasm();
 
@@ -210,10 +275,19 @@ export async function publishChanges(
     return { type: item.type, path: item.path, id: item.id };
   });
 
+  let sessionMemberId: string;
+  try {
+    sessionMemberId = JSON.parse(wasmMemberId(token)) as string;
+  } catch (error) {
+    throw toWasmClientError(error);
+  }
+
+  const syncPeers = uniqueRemotePeers([extraPeers, persistentNodeIds], sessionMemberId);
+
   try {
     const raw = await wasmPublishChanges(
       token,
-      JSON.stringify(persistentNodeIds),
+      JSON.stringify(syncPeers),
       BigInt(expectedAdminsVersion),
       BigInt(expectedVersion),
       JSON.stringify(operations),
@@ -268,6 +342,7 @@ export async function createPersistentNode(
   token: string,
   nodeToken: string,
   expectedNodeId?: string,
+  extraPeers: string[] = [],
 ): Promise<string[]> {
   await ensureWasm();
 
@@ -290,15 +365,21 @@ export async function createPersistentNode(
     {
       method: "POST",
       body: { token: nodeToken },
+      extraPeers,
     },
   );
 
   return response.persistent_node_ids;
 }
 
-export function deletePersistentNode(token: string, nodeId: string): Promise<string[]> {
+export function deletePersistentNode(
+  token: string,
+  nodeId: string,
+  extraPeers: string[] = [],
+): Promise<string[]> {
   return signedNodeRequest<string[]>(`/api/nodes/${nodeId}`, token, "delete_node", nodeId, {
     method: "DELETE",
+    extraPeers,
   });
 }
 

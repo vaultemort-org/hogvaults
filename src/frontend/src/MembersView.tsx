@@ -3,7 +3,10 @@ import { formatTimestamp, shortId, type MemberRowState, type NodeStatus } from "
 import { positionRowTooltip } from "./rowTooltip";
 
 type MembersViewProps = {
+  isAdmin: boolean;
   sessionMemberId: string;
+  rootId: string;
+  adminIds: string[];
   savedLabels: Record<string, string>;
   members: Record<string, string[]>;
   memberStates: Record<string, MemberRowState>;
@@ -24,7 +27,10 @@ type MembersViewProps = {
 };
 
 export function MembersView({
+  isAdmin,
   sessionMemberId,
+  rootId,
+  adminIds,
   savedLabels,
   members,
   memberStates,
@@ -79,7 +85,7 @@ export function MembersView({
   }
 
   const noAccessIds: string[] = [];
-  for (const id of new Set([...Object.keys(memberTokens), ...Object.keys(labels)])) {
+  for (const id of new Set([sessionMemberId, ...Object.keys(memberTokens), ...Object.keys(labels)])) {
     if (!grantedIds.has(id)) {
       noAccessIds.push(id);
     }
@@ -190,6 +196,9 @@ export function MembersView({
     const labelChanged = labels[id] !== savedLabels[id];
     const rowState = state === "unchanged" && labelChanged ? "modified" : state;
     const isPersistent = persistentNodeIds.includes(id);
+    const isRoot = id === rootId;
+    const isVaultAdmin = !isRoot && adminIds.includes(id);
+    const canRunPersistentNode = !isPersistent && (isSession || Boolean(memberTokens[id]));
 
     return (
       <div key={key} className={`member-item state-${rowState}`}>
@@ -199,6 +208,39 @@ export function MembersView({
             <span className={label ? "member-label" : "member-label unnamed"}>
               {label || "Unlabeled node"}
             </span>
+            {isRoot && (
+              <span
+                className="role-badge role-root"
+                tabIndex={0}
+                aria-describedby={`role-root-${key}`}
+                onMouseEnter={positionRowTooltip}
+                onFocus={positionRowTooltip}
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M11.562 3.266a.5.5 0 0 1 .876 0L15.39 8.87a1 1 0 0 0 1.516.294L21.183 5.5a.5.5 0 0 1 .798.519l-2.834 10.246a1 1 0 0 1-.956.734H5.81a1 1 0 0 1-.957-.734L2.02 6.02a.5.5 0 0 1 .798-.519l4.276 3.664a1 1 0 0 0 1.516-.294z" />
+                  <path d="M5 21h14" />
+                </svg>
+                <span role="tooltip" id={`role-root-${key}`} className="row-tooltip">
+                  Vault root node.
+                </span>
+              </span>
+            )}
+            {isVaultAdmin && (
+              <span
+                className="role-badge role-admin"
+                tabIndex={0}
+                aria-describedby={`role-admin-${key}`}
+                onMouseEnter={positionRowTooltip}
+                onFocus={positionRowTooltip}
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />
+                </svg>
+                <span role="tooltip" id={`role-admin-${key}`} className="row-tooltip">
+                  Vault admin.
+                </span>
+              </span>
+            )}
             {isPersistent && (
               <span
                 className="persistent-node-badge"
@@ -297,22 +339,24 @@ export function MembersView({
               </svg>
             </button>
           )}
-          <button
-            type="button"
-            className="icon-btn icon-edit"
-            title="Edit Label"
-            aria-label={`Edit Label for ${shortId(id)}`}
-            onClick={() => {
-              setEditingId(key);
-              setLabelDraft(label);
-            }}
-          >
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M12 20h9" />
-              <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z" />
-            </svg>
-          </button>
-          {action}
+          {isAdmin && (
+            <button
+              type="button"
+              className="icon-btn icon-edit"
+              title="Edit Label"
+              aria-label={`Edit Label for ${shortId(id)}`}
+              onClick={() => {
+                setEditingId(key);
+                setLabelDraft(label);
+              }}
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M12 20h9" />
+                <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z" />
+              </svg>
+            </button>
+          )}
+          {isAdmin && action}
         </div>
 
         {isEditing && (
@@ -359,7 +403,7 @@ export function MembersView({
                 <path d="m6 6 12 12" />
               </svg>
             </button>
-            {!isPersistent && !isSession && Boolean(memberTokens[id]) && (
+            {canRunPersistentNode && (
               <button
                 type="button"
                 className="small-btn run-node-btn"
@@ -399,43 +443,49 @@ export function MembersView({
               <path d="M16 16h5v5" />
             </svg>
           </button>
-          <button type="button" onClick={() => onOpenGrant("/")}>
-            Grant Access
-          </button>
-          <button type="button" className="primary" disabled={busy} onClick={onOpenGenerate}>
-            Generate Member
-          </button>
+          {isAdmin && (
+            <>
+              <button type="button" onClick={() => onOpenGrant("/")}>
+                Grant Access
+              </button>
+              <button type="button" className="primary" disabled={busy} onClick={onOpenGenerate}>
+                Generate Member
+              </button>
+            </>
+          )}
         </div>
       </div>
 
-      <div className="path-group">
-        <div className="path-group-header">
-          <div className="path-group-toggle static">
-            <span className="path-group-name">Online Persistent Nodes on This Server</span>
+      {isAdmin && (
+        <div className="path-group">
+          <div className="path-group-header">
+            <div className="path-group-toggle static">
+              <span className="path-group-name">Online Persistent Nodes on This Server</span>
+            </div>
+            <button
+              type="button"
+              className="icon-btn"
+              title="Run Persistent Node on This Server"
+              aria-label="Run Persistent Node on This Server"
+              disabled={busy}
+              onClick={() => onCreateNode("")}
+            >
+              +
+            </button>
           </div>
-          <button
-            type="button"
-            className="icon-btn"
-            title="Run Persistent Node on This Server"
-            aria-label="Run Persistent Node on This Server"
-            disabled={busy}
-            onClick={() => onCreateNode("")}
-          >
-            +
-          </button>
-        </div>
 
-        {persistentNodeIds.length > 0 && (
-          <div className="secret-table">
-            {persistentNodeIds.map((id) => memberRow(
-              id,
-              id,
-              "unchanged",
-              removeNodeButton(id),
-            ))}
-          </div>
-        )}
-      </div>
+          {persistentNodeIds.length > 0 && (
+            <div className="secret-table">
+              {persistentNodeIds.map((id) => memberRow(
+                id,
+                id,
+                "unchanged",
+                removeNodeButton(id),
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {noAccessIds.length > 0 && (
         <div className="path-group">
@@ -443,16 +493,18 @@ export function MembersView({
             <div className="path-group-toggle static">
               <span className="path-group-name">(no access)</span>
             </div>
-            <button
-              type="button"
-              className="icon-btn"
-              title="Generate Member Without Access"
-              aria-label="Generate Member Without Access"
-              disabled={busy}
-              onClick={onOpenGenerate}
-            >
-              +
-            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                className="icon-btn"
+                title="Generate Member Without Access"
+                aria-label="Generate Member Without Access"
+                disabled={busy}
+                onClick={onOpenGenerate}
+              >
+                +
+              </button>
+            )}
           </div>
 
           <div className="secret-table">
@@ -476,9 +528,11 @@ export function MembersView({
         <div className="empty-card">
           <h2>No member grants yet</h2>
           <p className="muted">Grant a member read access to a path and everything under it.</p>
-          <button type="button" className="primary" disabled={busy} onClick={onOpenGenerate}>
-            Generate Member
-          </button>
+          {isAdmin && (
+            <button type="button" className="primary" disabled={busy} onClick={onOpenGenerate}>
+              Generate Member
+            </button>
+          )}
         </div>
       ) : (
         <div className="group-list">
@@ -490,15 +544,17 @@ export function MembersView({
                   <div className="path-group-toggle static">
                     <code className="path-group-name">{path}</code>
                   </div>
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    title={`Grant Access to ${path}`}
-                    aria-label={`Grant Access to ${path}`}
-                    onClick={() => onOpenGrant(path)}
-                  >
-                    +
-                  </button>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      title={`Grant Access to ${path}`}
+                      aria-label={`Grant Access to ${path}`}
+                      onClick={() => onOpenGrant(path)}
+                    >
+                      +
+                    </button>
+                  )}
                 </div>
 
                 <div className="secret-table">

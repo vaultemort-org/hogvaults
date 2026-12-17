@@ -272,6 +272,9 @@ h3 { font-size: 15px; line-height: 1.35; font-weight: 600; }
   padding: 0;
   align-items: stretch;
 }
+.dashboard.read-only {
+  grid-template-columns: minmax(0, 1fr);
+}
 
 .dashboard-main {
   display: grid;
@@ -458,9 +461,9 @@ h3 { font-size: 15px; line-height: 1.35; font-weight: 600; }
   cursor: help;
 }
 .access-count:hover:not(:disabled) { background: transparent; color: var(--ink); }
-.secret-access, .node-removal, .persistent-node-badge, .member-id-wrap, .node-status { position: relative; display: inline-flex; align-items: center; }
+.secret-access, .node-removal, .persistent-node-badge, .role-badge, .member-id-wrap, .node-status { position: relative; display: inline-flex; align-items: center; }
 .member-id-wrap { width: fit-content; cursor: help; }
-.persistent-node-badge { color: var(--muted); cursor: help; }
+.persistent-node-badge, .role-badge { color: var(--muted); cursor: help; }
 .node-removal:has(:disabled) { cursor: not-allowed; }
 .node-removal button:disabled { pointer-events: none; }
 .row-tooltip {
@@ -482,7 +485,7 @@ h3 { font-size: 15px; line-height: 1.35; font-weight: 600; }
   font-size: 12px;
 }
 .row-tooltip.below { bottom: auto; top: 100%; }
-:is(.secret-access, .node-removal, .persistent-node-badge, .member-id-wrap, .node-status):is(:hover, :focus-within) .row-tooltip { display: grid; }
+:is(.secret-access, .node-removal, .persistent-node-badge, .role-badge, .member-id-wrap, .node-status):is(:hover, :focus-within) .row-tooltip { display: grid; }
 .member-id-wrap .row-tooltip { bottom: auto; top: 100%; max-width: min(480px, calc(100vw - 80px)); }
 .member-id-wrap .row-tooltip code { white-space: normal; word-break: break-all; }
 .row-tooltip code { white-space: nowrap; font-size: 11px; }
@@ -774,6 +777,17 @@ h3 { font-size: 15px; line-height: 1.35; font-weight: 600; }
   border-width: 0 0 2px 2px;
   transform: translateY(-1px) rotate(-45deg);
 }
+.checkbox-row.checkbox-muted {
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 400;
+}
+.checkbox-row.checkbox-muted:has(:checked) { background: transparent; }
+.checkbox-row.checkbox-muted input { border-color: var(--muted); }
+.checkbox-row.checkbox-muted input:checked { background: var(--muted); border-color: var(--muted); }
+.checkbox-row.checkbox-muted input:checked::after { border-color: var(--canvas); }
 .token-result { display: grid; gap: 14px; }
 .chip-picker { display: grid; gap: 8px; }
 .chip-list { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -903,6 +917,9 @@ footer {
   .dashboard {
     grid-template-columns: minmax(0, 1fr);
     padding-bottom: 92px;
+  }
+  .dashboard.read-only {
+    padding-bottom: 0;
   }
   .queue-sidebar { display: none; }
   .mobile-queue-bar {

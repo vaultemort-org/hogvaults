@@ -44,7 +44,7 @@ services:
       - ../../.tmp/vault/nodes:/var/lib/hogvaults
       - cargo_registry:/usr/local/cargo/registry
       - cargo_target:/usr/app/target
-      - wasm_target:/usr/app/src/wasm/target
+      - wasm_target:/usr/app/src/wasm-vaultemort-adapter/target
       - wasm_pack_cache:/root/.cache
       - frontend_node_modules:/usr/app/src/frontend/node_modules
       - pnpm_store:/root/.local/share/pnpm/store

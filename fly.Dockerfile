@@ -24,7 +24,7 @@ COPY src/frontend/package.json src/frontend/pnpm-lock.yaml src/frontend/pnpm-wor
 RUN pnpm install --frozen-lockfile
 
 COPY vendor/vaultemort /usr/app/vendor/vaultemort
-COPY src/wasm /usr/app/src/wasm
+COPY src/wasm-vaultemort-adapter /usr/app/src/wasm-vaultemort-adapter
 COPY src/frontend ./
 RUN pnpm run build \
  && cp -r dist /usr/app/dist

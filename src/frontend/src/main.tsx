@@ -432,6 +432,22 @@ function HogvaultsApp() {
     }
   }
 
+  function handleExportVault() {
+    if (!vault) {
+      return;
+    }
+
+    const blob = new Blob([vault.encrypted_vault], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `vaultemort-${vault.version}.json`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+
+    pushToast("success", `Exported encrypted vault: ${formatTimestamp(vault.version)}.`);
+  }
+
   function enqueue(change: QueuedChangeInput) {
     const uid = `chg-${changeSeq.current++}`;
     setQueue((prev) => [...prev, { ...change, uid }]);
@@ -805,6 +821,23 @@ function HogvaultsApp() {
         </div>
 
         <div className="topbar-right">
+          {vault && (
+            <button
+              type="button"
+              className="icon-btn"
+              title="Export Encrypted Vault"
+              aria-label="Export Encrypted Vault"
+              disabled={busy}
+              onClick={handleExportVault}
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="7 10 12 15 17 10" />
+                <line x1="12" y1="15" x2="12" y2="3" />
+              </svg>
+            </button>
+          )}
+
           {vault && (
             <button
               type="button"

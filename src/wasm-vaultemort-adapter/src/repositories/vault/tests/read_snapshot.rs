@@ -31,6 +31,11 @@ mod when_reading_as_admin {
             snapshot.labels.get(&regular.id).map(String::as_str),
             Some("worker")
         );
+
+        let signed: SignedVault = serde_json::from_str(&snapshot.encrypted_vault).unwrap();
+        assert_eq!(signed.content.version, snapshot.version);
+        assert!(signed.content.secrets.contains_key("/app/DB_URL"));
+        assert!(!snapshot.encrypted_vault.contains("postgres://local"));
     }
 }
 
@@ -59,5 +64,10 @@ mod when_reading_as_regular_member {
             snapshot.secrets.get("/app/DB_URL").map(String::as_str),
             Some("postgres://local")
         );
+
+        let signed: SignedVault = serde_json::from_str(&snapshot.encrypted_vault).unwrap();
+        assert_eq!(signed.content.version, snapshot.version);
+        assert!(signed.content.secrets.contains_key("/app/DB_URL"));
+        assert!(!snapshot.encrypted_vault.contains("postgres://local"));
     }
 }

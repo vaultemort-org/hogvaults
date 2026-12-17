@@ -18,6 +18,7 @@ export type VaultData = {
   secrets: Record<string, string>;
   members: Record<string, string[]>;
   labels: Record<string, string>;
+  encrypted_vault: string;
   persistent_node_ids: string[];
 };
 

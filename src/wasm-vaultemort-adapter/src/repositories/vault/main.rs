@@ -68,6 +68,13 @@ pub async fn read_snapshot(replica: &Storage, token: &str) -> Result<VaultData, 
         .await?;
     }
 
+    let encrypted_vault = export_vault_usecase(export_vault::RawParams {
+        storage: replica.clone(),
+        sync: SyncOptions::default(),
+        token: Some(token.to_owned()),
+    })
+    .await?;
+
     let mut secrets = BTreeMap::new();
     for (path, bytes) in secret_list.secrets {
         secrets.insert(path, String::from_utf8_lossy(&bytes).into_owned());
@@ -87,6 +94,7 @@ pub async fn read_snapshot(replica: &Storage, token: &str) -> Result<VaultData, 
         secrets,
         members,
         labels,
+        encrypted_vault,
     })
 }
 

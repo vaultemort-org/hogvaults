@@ -20,5 +20,6 @@ pub async fn fetch_vault_usecase(raw_params: RawParams) -> UsecaseResult {
         secrets: data.secrets,
         members: data.members,
         labels: data.labels,
+        encrypted_vault: data.encrypted_vault,
     })
 }

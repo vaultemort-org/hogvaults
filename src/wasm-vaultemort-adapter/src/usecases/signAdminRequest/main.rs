@@ -6,7 +6,7 @@ pub fn sign_admin_request_usecase(raw_params: RawParams) -> UsecaseResult {
     let root = validation::token_root(&params.token).to_owned();
     let topic = validation::token_topic(&params.token).to_owned();
     let peers = merge_peers(&params.token, params.extra_peers);
-    let vault_id = vaultemort_adapter::vault_id(&params.member);
+    let vault_id = identity::vault_id(&params.member);
     let timestamp = current_timestamp()?;
 
     let joined_peers = peers.join(",");
@@ -14,7 +14,7 @@ pub fn sign_admin_request_usecase(raw_params: RawParams) -> UsecaseResult {
         "hogvaults:v1:{}:{}:{}:{}:{}:{}:{}",
         params.action, root, joined_peers, topic, vault_id, timestamp, params.payload
     );
-    let record = vaultemort_adapter::sign_for_member(&params.member, message.as_bytes());
+    let record = identity::sign_for_member(&params.member, message.as_bytes());
 
     Ok(SignedAdminRequest {
         root,

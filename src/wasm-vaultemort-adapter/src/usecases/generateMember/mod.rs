@@ -3,10 +3,11 @@ mod validator;
 
 use iroh::EndpointAddr;
 use serde::Serialize;
+use vaultemort::identity;
 
 use crate::{
     repositories::vault,
-    utils::{validation, vaultemort_adapter, wasm_error::WasmError},
+    utils::{validation, wasm_error::WasmError},
 };
 use validator::parse_params;
 

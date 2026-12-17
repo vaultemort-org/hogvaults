@@ -1,9 +1,9 @@
 mod main;
 mod validator;
 
-use vaultemort::Member;
+use vaultemort::{Member, identity};
 
-use crate::utils::{validation, vaultemort_adapter, wasm_error::WasmError};
+use crate::utils::{validation, wasm_error::WasmError};
 use validator::parse_params;
 
 pub type UsecaseResult = Result<String, WasmError>;

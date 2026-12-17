@@ -5,8 +5,8 @@ pub async fn generate_member_usecase(raw_params: RawParams) -> UsecaseResult {
 
     let member = vault::generate_member(params.peers, params.token).await?;
 
-    let id = vaultemort_adapter::member_id(&member);
-    let token = vaultemort_adapter::member_token(&member);
+    let id = identity::id(&member).to_string();
+    let token = identity::token(&member);
 
     Ok(GeneratedMember { id, token })
 }

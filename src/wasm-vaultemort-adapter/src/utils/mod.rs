@@ -1,5 +1,4 @@
 pub mod validation;
-pub mod vaultemort_adapter;
 pub mod wasm_error;
 
 #[cfg(test)]

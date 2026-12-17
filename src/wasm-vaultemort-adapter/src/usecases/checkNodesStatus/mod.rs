@@ -4,11 +4,11 @@ mod validator;
 use std::collections::BTreeMap;
 
 use iroh::EndpointAddr;
-use vaultemort::Member;
+use vaultemort::{Member, identity};
 
 use crate::{
     repositories::node,
-    utils::{validation, vaultemort_adapter, wasm_error::WasmError},
+    utils::{validation, wasm_error::WasmError},
 };
 use validator::parse_params;
 

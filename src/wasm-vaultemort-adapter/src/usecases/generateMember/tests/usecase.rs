@@ -29,7 +29,7 @@ mod when_generating_a_member_with_admin_and_persistent_node_peers {
 
         let parsed = validation::parse_token(&generated.token).unwrap();
         let peers = validation::token_peer_ids(&generated.token);
-        assert_eq!(vaultemort_adapter::member_id(&parsed), generated.id);
+        assert_eq!(identity::id(&parsed).to_string(), generated.id);
         assert!(peers.contains(&admin.id));
         assert!(peers.contains(&node.id));
     }

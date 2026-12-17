@@ -1,9 +1,11 @@
 use iroh::{EndpointAddr, EndpointId};
+use vaultemort::{Member, identity};
 
-use crate::utils::{vaultemort_adapter, wasm_error::WasmError};
+use crate::utils::wasm_error::WasmError;
 
-pub fn parse_token(token: &str) -> Result<vaultemort::Member, WasmError> {
-    let member = vaultemort_adapter::parse_token(token)?;
+pub fn parse_token(token: &str) -> Result<Member, WasmError> {
+    let member = identity::parse_token(Some(token))
+        .map_err(|_| WasmError::Unauthorized("Invalid Vaultemort token.".to_owned()))?;
     Ok(member)
 }
 

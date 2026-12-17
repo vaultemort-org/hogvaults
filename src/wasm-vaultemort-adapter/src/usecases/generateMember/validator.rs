@@ -17,7 +17,7 @@ pub(super) async fn parse_params(raw_params: RawParams) -> Result<Params, WasmEr
     let mut peer_ids = validation::token_peer_ids(&raw_params.token);
 
     if raw_params.peer_with_admin {
-        peer_ids.push(vaultemort_adapter::member_id(&admin));
+        peer_ids.push(identity::id(&admin).to_string());
     }
 
     if raw_params.peer_with_persistent_nodes {

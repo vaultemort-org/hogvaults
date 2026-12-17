@@ -2,10 +2,10 @@ mod main;
 mod validator;
 
 use serde::Serialize;
-use vaultemort::Member;
+use vaultemort::{Member, identity};
 use web_time::{SystemTime, UNIX_EPOCH};
 
-use crate::utils::{validation, vaultemort_adapter, wasm_error::WasmError};
+use crate::utils::{validation, wasm_error::WasmError};
 use validator::parse_params;
 
 pub type UsecaseResult = Result<SignedAdminRequest, WasmError>;

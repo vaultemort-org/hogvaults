@@ -1,15 +1,26 @@
 mod main;
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, time::Duration};
 
 use iroh::EndpointAddr;
 use serde::Serialize;
 use vaultemort::{
-    Member, Storage, VaultVersion,
-    usecases::publish_vault::{Operation, Publication},
+    Member, NetworkConfig, Storage, SyncOptions, UsecaseError, VaultVersion, identity,
+    usecases::{
+        generate_member_id::{self, generate_member_id_usecase},
+        list_admins::{self, list_admins_usecase},
+        list_labels::{self, list_labels_usecase},
+        list_members::{self, list_members_usecase},
+        list_secrets::{self, list_secrets_usecase},
+        publish_vault::{self, Operation, Publication, publish_vault_usecase},
+        sync_vault::{self, sync_vault_usecase},
+        vault_status::{self, ParamError, vault_status_usecase},
+    },
 };
 
-use crate::utils::{validation, vaultemort_adapter, wasm_error::WasmError};
+use crate::utils::{validation, wasm_error::WasmError};
+
+const SYNC_TIMEOUT: Duration = Duration::from_secs(15);
 
 pub use main::{generate_member, publish, read_snapshot, require_admin, sync_to_memory};
 

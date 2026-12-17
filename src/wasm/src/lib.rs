@@ -7,6 +7,7 @@ use vaultemort::{
     NetworkConfig, PublishError, Storage, SyncOptions, UsecaseError, VaultVersion, identity,
     usecases::{
         generate_member_id::{self, generate_member_id_usecase},
+        list_admins::{self, list_admins_usecase},
         list_labels::{self, list_labels_usecase},
         list_members::{self, list_members_usecase},
         list_secrets::{self, list_secrets_usecase},
@@ -32,6 +33,9 @@ struct WasmError {
 #[derive(Serialize)]
 struct VaultSnapshot {
     session_member_id: String,
+    root_id: String,
+    admin_ids: Vec<String>,
+    is_admin: bool,
     vault_id: String,
     admins_version: u64,
     version: u64,
@@ -124,8 +128,9 @@ pub fn sign_admin_request(
     token: String,
     action: String,
     payload: String,
+    extra_peers_json: String,
 ) -> Result<String, JsValue> {
-    let result = build_signed_admin_request(&token, action, payload);
+    let result = build_signed_admin_request(&token, action, payload, &extra_peers_json);
     to_js_json(result)
 }
 
@@ -148,7 +153,15 @@ async fn read_vault_snapshot(token: String, peer_ids_json: String) -> Result<Vau
     let peers = parse_peer_addrs(&peer_ids_json)?;
     let replica = sync_replica(&token, peers).await?;
 
-    require_admin(&replica, &token).await?;
+    let is_admin = is_vault_admin(&replica, &token).await?;
+
+    let admin_ids = list_admins_usecase(list_admins::RawParams {
+        storage: replica.clone(),
+        sync: SyncOptions::default(),
+        token: Some(token.clone()),
+    })
+    .await
+    .map_err(map_usecase_error)?;
 
     let secret_list = list_secrets_usecase(list_secrets::RawParams {
         storage: replica.clone(),
@@ -166,13 +179,17 @@ async fn read_vault_snapshot(token: String, peer_ids_json: String) -> Result<Vau
     .await
     .map_err(map_usecase_error)?;
 
-    let labels = list_labels_usecase(list_labels::RawParams {
-        storage: replica,
-        sync: SyncOptions::default(),
-        token: Some(token),
-    })
-    .await
-    .map_err(map_usecase_error)?;
+    let labels = if is_admin {
+        list_labels_usecase(list_labels::RawParams {
+            storage: replica,
+            sync: SyncOptions::default(),
+            token: Some(token.clone()),
+        })
+        .await
+        .map_err(map_usecase_error)?
+    } else {
+        BTreeMap::new()
+    };
 
     let mut secrets = BTreeMap::new();
     for (path, bytes) in secret_list.secrets {
@@ -185,9 +202,13 @@ async fn read_vault_snapshot(token: String, peer_ids_json: String) -> Result<Vau
     }
 
     let session_member_id = identity::id(&member).to_string();
+    let root_id = token_root(&token).to_owned();
 
     Ok(VaultSnapshot {
         session_member_id,
+        root_id,
+        admin_ids,
+        is_admin,
         vault_id: secret_list.vault_id,
         admins_version: secret_list.version.admins_version,
         version: secret_list.version.version,
@@ -299,10 +320,21 @@ fn build_signed_admin_request(
     token: &str,
     action: String,
     payload: String,
+    extra_peers_json: &str,
 ) -> Result<SignedAdminRequest, WasmError> {
     let member = parse_token(token)?;
     let root = token_root(token).to_owned();
-    let peers = token_peer_ids(token);
+    let mut peers = token_peer_ids(token);
+
+    let extra_peers: Vec<String> = serde_json::from_str(extra_peers_json)
+        .map_err(|error| bad_request(format!("Invalid peer IDs: {error}")))?;
+
+    for peer_id in extra_peers {
+        if !peers.contains(&peer_id) {
+            peers.push(peer_id);
+        }
+    }
+
     let topic = token_topic(token).to_owned();
     let vault_id = identity::vault_id(&member);
     let timestamp = SystemTime::now()
@@ -352,7 +384,7 @@ async fn sync_replica(token: &str, peers: Vec<EndpointAddr>) -> Result<Storage, 
     Ok(replica)
 }
 
-async fn require_admin(replica: &Storage, token: &str) -> Result<(), WasmError> {
+async fn is_vault_admin(replica: &Storage, token: &str) -> Result<bool, WasmError> {
     let result = vault_status_usecase(vault_status::RawParams {
         storage: replica.clone(),
         sync: SyncOptions::default(),
@@ -362,10 +394,17 @@ async fn require_admin(replica: &Storage, token: &str) -> Result<(), WasmError> 
 
     let is_admin = match result {
         Ok(status) => status.is_admin,
-        Err(UsecaseError::InvalidParams(ParamError::MissingVault)) => false,
+        Err(UsecaseError::InvalidParams(ParamError::MissingVault)) => {
+            return Err(unauthorized("Vault not found for this token."));
+        }
         Err(error) => return Err(map_usecase_error(error)),
     };
 
+    Ok(is_admin)
+}
+
+async fn require_admin(replica: &Storage, token: &str) -> Result<(), WasmError> {
+    let is_admin = is_vault_admin(replica, token).await?;
     if !is_admin {
         return Err(unauthorized("Admin token is required."));
     }

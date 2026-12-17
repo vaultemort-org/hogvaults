@@ -1,8 +1,10 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use iroh::SecretKey;
 use serde::{Deserialize, Serialize};
+use vaultemort::identity::{self, SignatureRecord};
 
-use crate::utils::{api_error::ApiError, validation, vaultemort_adapter};
+use crate::utils::{api_error::ApiError, validation};
 
 const MAX_PAST_SKEW_SECS: u64 = 60;
 const MAX_FUTURE_SKEW_SECS: u64 = 15;
@@ -72,9 +74,10 @@ pub fn verify(
         }
     }
 
-    let sync_token =
-        vaultemort_adapter::ephemeral_sync_token(&request.root, &request.peers, &request.topic);
-    if vaultemort_adapter::vault_id(&sync_token)? != request.vault_id {
+    let sync_token = ephemeral_sync_token(&request.root, &request.peers, &request.topic);
+    let member = identity::parse_token(Some(&sync_token))
+        .map_err(|_| ApiError::Unauthorized("Invalid vault identity.".to_owned()))?;
+    if identity::vault_id(&member) != request.vault_id {
         return Err(ApiError::Unauthorized(
             "Vault ID does not match topic.".to_owned(),
         ));
@@ -89,7 +92,7 @@ pub fn verify(
         request.timestamp,
         &request.payload,
     );
-    vaultemort_adapter::verify_signature(&request.signer, request.signature, message.as_bytes())?;
+    verify_signature(&request.signer, request.signature, message.as_bytes())?;
 
     Ok(VerifiedAdminRequest {
         root: request.root,
@@ -112,6 +115,35 @@ fn verify_timestamp(timestamp: u64) -> Result<(), ApiError> {
             "Admin authorization has expired.".to_owned(),
         ));
     }
+
+    Ok(())
+}
+
+fn ephemeral_sync_token(root: &str, peers: &[String], topic: &str) -> String {
+    let secret_bytes = SecretKey::generate().to_bytes();
+    let mut secret_hex = String::with_capacity(64);
+    for byte in secret_bytes {
+        secret_hex.push_str(&format!("{byte:02x}"));
+    }
+
+    let mut parts = Vec::with_capacity(peers.len() + 3);
+    parts.push(root);
+    for peer in peers {
+        parts.push(peer.as_str());
+    }
+    parts.push(topic);
+    parts.push(&secret_hex);
+
+    parts.join(".")
+}
+
+fn verify_signature(signer_id: &str, signature: String, payload: &[u8]) -> Result<(), ApiError> {
+    let signer = identity::parse_id(signer_id)
+        .map_err(|_| ApiError::Unauthorized("Invalid signer ID.".to_owned()))?;
+    let record = SignatureRecord { signer, signature };
+
+    identity::verify_signature(&record, payload)
+        .map_err(|_| ApiError::Unauthorized("Invalid admin signature.".to_owned()))?;
 
     Ok(())
 }

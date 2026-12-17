@@ -21,7 +21,7 @@ mod when_a_peer_serves_the_vault {
         )
         .await;
         time::timeout(Duration::from_secs(10), async {
-            while vaultemort_adapter::admins(&storage, &node.token)
+            while vault::admins(&storage, &node.token)
                 .await
                 .unwrap()
                 .is_empty()
@@ -44,7 +44,6 @@ mod when_a_peer_serves_the_vault {
         .await;
         wait_for_agent_address(&volume.agents, &node.token).await;
 
-        let replica = Storage::memory();
         let mut network = add_local_persistent_nodes_to_network(
             volume.network,
             &volume.agents,
@@ -52,13 +51,11 @@ mod when_a_peer_serves_the_vault {
         )
         .await;
         network.check_timeout = Duration::from_secs(10);
-        let synced = vaultemort_adapter::sync(&replica, network, volume.root_token.clone()).await;
+        let synced = vault::sync_to_memory(network, &volume.root_token).await;
 
         stop_all(&volume.agents).await;
-        assert_eq!(synced, Ok(()));
-        let admins = vaultemort_adapter::admins(&replica, &volume.root_token)
-            .await
-            .unwrap();
+        let replica = synced.unwrap();
+        let admins = vault::admins(&replica, &volume.root_token).await.unwrap();
         assert!(!admins.is_empty());
     }
 }

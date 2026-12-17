@@ -75,26 +75,32 @@ async fn run_agent(
     let mut retry_delay = Duration::from_secs(1);
     while !shutdown.is_cancelled() {
         let agent_address = address.clone();
-        let result = vaultemort_adapter::start_agent(
-            &token,
-            &storage,
-            &network,
-            &shutdown,
-            move |listening| {
-                *agent_address.lock().unwrap() = Some(listening);
+        let result = start_agent_usecase(start_agent::RawParams {
+            token: Some(token.clone()),
+            storage: storage.clone(),
+            sync: SyncOptions {
+                network: network.clone(),
+                shutdown: shutdown.clone(),
+                report: Arc::new(move |event| {
+                    if let AgentEvent::Listening { address, .. } = event {
+                        *agent_address.lock().unwrap() = Some(address);
+                    }
+                }),
             },
-        )
+            mode: SyncMode::Live,
+            interval: None,
+            path: None,
+            command: Vec::new(),
+        })
         .await;
 
         match result {
-            Ok(AgentExit::Stopped) => return,
-            Ok(AgentExit::Retry) => {}
-            Err(ApiError::Internal(error)) => {
-                eprintln!("persistent node stopped: {}", error.detail);
-                return;
-            }
+            Ok(_) => return,
+            Err(
+                UsecaseError::Failure(_) | UsecaseError::InvalidParams(ParamError::AgentRunning),
+            ) => {}
             Err(error) => {
-                eprintln!("persistent node stopped: {error:?}");
+                eprintln!("persistent node stopped: {error}");
                 return;
             }
         }

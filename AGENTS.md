@@ -249,7 +249,7 @@ pub(super) async fn parse_params(raw_params: RawParams) -> Result<Params, ApiErr
 - Implement public data operations in `main.rs`. Keep private helpers below `// support` in that file.
 - Use cases may import repository functions and types. Repositories must not depend on use cases or their types.
 - Hide storage and network details behind data-oriented functions.
-- In `src/backend/`, keep Vaultemort API calls in `utils/vaultemort_adapter.rs`. In `src/wasm-vaultemort-adapter/`, repositories call `vaultemort` directly.
+- Call `vaultemort` directly from repositories and utils; there is no adapter layer.
 - Read data → change data → return `Ok`. Use the same spacing and return rules as use cases.
 - Take borrowed inputs (`&Path`, `&str`). Return plain structs or `Option` for missing data.
 - Write files through `storage::write_atomic` with explicit permissions.

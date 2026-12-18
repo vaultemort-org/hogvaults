@@ -8,7 +8,7 @@ use serde::Serialize;
 use vaultemort::{Member, identity};
 
 use crate::{
-    repositories::vault,
+    repositories::{agent, vault},
     utils::{token, validation, wasm_error::WasmError},
 };
 use validator::parse_params;

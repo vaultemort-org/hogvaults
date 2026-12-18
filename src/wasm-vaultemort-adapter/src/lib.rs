@@ -7,10 +7,41 @@ use wasm_bindgen::prelude::*;
 use crate::{
     usecases::{
         check_nodes_status, fetch_vault, generate_member, get_member_id, publish_changes,
-        sign_admin_request,
+        read_active_vault, reconnect_node, sign_admin_request, start_node, stop_node,
     },
     utils::wasm_error::to_js_json,
 };
+
+#[wasm_bindgen]
+pub async fn start_node(token: String, peer_ids_json: String) -> Result<String, JsValue> {
+    let result = start_node::start_node_usecase(start_node::RawParams {
+        token,
+        peer_ids_json,
+    })
+    .await;
+
+    to_js_json(result)
+}
+
+#[wasm_bindgen]
+pub async fn stop_node() -> Result<String, JsValue> {
+    let result = stop_node::stop_node_usecase().await;
+    to_js_json(result)
+}
+
+#[wasm_bindgen]
+pub async fn reconnect_node() -> Result<String, JsValue> {
+    let result = reconnect_node::reconnect_node_usecase().await;
+    to_js_json(result)
+}
+
+#[wasm_bindgen]
+pub async fn read_active_vault(token: String) -> Result<String, JsValue> {
+    let result =
+        read_active_vault::read_active_vault_usecase(read_active_vault::RawParams { token }).await;
+
+    to_js_json(result)
+}
 
 #[wasm_bindgen]
 pub async fn fetch_vault(token: String, peer_ids_json: String) -> Result<String, JsValue> {

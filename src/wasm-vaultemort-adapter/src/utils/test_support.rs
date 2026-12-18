@@ -113,3 +113,50 @@ pub(crate) async fn seed(vault: &TestVault, operations: Vec<Operation>) -> Publi
 pub(crate) fn rejection<T>(result: Result<T, WasmError>) -> WasmError {
     result.err().expect("expected the request to be rejected")
 }
+
+pub(crate) async fn start_local_peer(
+    vault_fixture: &TestVault,
+) -> (iroh::EndpointAddr, tokio_util::sync::CancellationToken) {
+    use std::sync::Arc;
+    use tokio::sync::watch;
+    use vaultemort::usecases::start_agent::{self, AgentEvent, SyncMode, start_agent_usecase};
+
+    let shutdown = tokio_util::sync::CancellationToken::new();
+    let (addr_tx, mut addr_rx) = watch::channel(None);
+    let token = vault_fixture.root_token.clone();
+    let storage = vault_fixture.replica.clone();
+    let peer_shutdown = shutdown.clone();
+
+    tokio::spawn(async move {
+        let mut network = offline_network();
+        network.bind = vec!["127.0.0.1:0".parse().unwrap()];
+        network.mdns = true;
+        let _ = start_agent_usecase(start_agent::RawParams {
+            token: Some(token),
+            storage,
+            sync: SyncOptions {
+                network,
+                shutdown: peer_shutdown,
+                report: Arc::new(move |event| {
+                    if let AgentEvent::Listening { address, .. } = event {
+                        addr_tx.send_replace(Some(address));
+                    }
+                }),
+            },
+            mode: SyncMode::Live,
+            interval: None,
+            path: None,
+            command: Vec::new(),
+        })
+        .await;
+    });
+
+    let addr = addr_rx
+        .wait_for(|addr| addr.is_some())
+        .await
+        .unwrap()
+        .clone()
+        .unwrap();
+
+    (addr, shutdown)
+}

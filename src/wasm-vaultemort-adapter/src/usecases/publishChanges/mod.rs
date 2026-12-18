@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use vaultemort::{Storage, VaultVersion, usecases::publish_vault::Operation};
 
 use crate::{
-    repositories::vault,
+    repositories::{agent, vault},
     utils::{validation, wasm_error::WasmError},
 };
 use validator::parse_params;

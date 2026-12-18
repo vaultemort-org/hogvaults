@@ -12,9 +12,13 @@ import {
   isValidSegment,
   parsePeerIds,
   publishChanges,
+  readActiveVault,
+  reconnectSessionNode,
   replayQueue,
   shortId,
   splitSecretPath,
+  startSessionVault,
+  stopSessionNode,
   fetchVault,
   formatTimestamp,
   type EffectiveVault,
@@ -46,6 +50,7 @@ const MODAL_FADE_MS = 150;
 const TOAST_DURATION_MS = 8000;
 const TOAST_EXIT_MS = 180;
 const NODE_STATUS_POLL_MS = 30000;
+const RECONNECT_COOLDOWN_MS = 3000;
 
 const THEME_OVERRIDE_KEY = "hogvaults-theme-override";
 const prefersDark = window.matchMedia("(prefers-color-scheme: dark)");
@@ -162,6 +167,7 @@ function HogvaultsApp() {
   const [queue, setQueue] = useState<QueuedChange[]>([]);
   const [search, setSearch] = useState("");
   const [busy, setBusy] = useState(false);
+  const [syncingMessage, setSyncingMessage] = useState<string | null>(null);
   const [isPublishing, setIsPublishing] = useState(false);
   const [celebratingUids, setCelebratingUids] = useState<ReadonlySet<string>>(new Set());
   const [modal, setModal] = useState<ModalKind>(null);
@@ -193,6 +199,9 @@ function HogvaultsApp() {
   const celebrateTimer = useRef<number | null>(null);
   const statusCheckSession = useRef(0);
   const probedNodeIdsRef = useRef<string[]>([]);
+  const busyRef = useRef(false);
+  const lastReconnectAt = useRef(0);
+  const needsReconnectRef = useRef(false);
 
   const dismissToast = useCallback((id: number) => {
     setToasts((prev) => prev.map((item) => (item.id === id ? { ...item, dismissing: true } : item)));
@@ -279,6 +288,7 @@ function HogvaultsApp() {
   }, [vault, knownMemberIds]);
 
   probedNodeIdsRef.current = probedNodeIds;
+  busyRef.current = busy;
 
   const checkNodeStatuses = useCallback(async (notifyOnError = false) => {
     const ids = probedNodeIdsRef.current;
@@ -345,6 +355,106 @@ function HogvaultsApp() {
     };
   }, [vaultId, tab, checkNodeStatuses]);
 
+  useEffect(() => {
+    if (!vaultId) {
+      needsReconnectRef.current = false;
+      return;
+    }
+
+    let retryTimer: number | null = null;
+
+    function triggerReconnect() {
+      if (!needsReconnectRef.current || document.hidden || busyRef.current) {
+        return;
+      }
+
+      const now = Date.now();
+      const remaining = RECONNECT_COOLDOWN_MS - (now - lastReconnectAt.current);
+      if (remaining > 0) {
+        if (retryTimer === null) {
+          retryTimer = window.setTimeout(() => {
+            retryTimer = null;
+            triggerReconnect();
+          }, remaining);
+        }
+        return;
+      }
+
+      const activeSession = sessionSeq.current;
+      needsReconnectRef.current = false;
+      lastReconnectAt.current = now;
+      void reconnectSessionNode()
+        .then(async (reconnected) => {
+          if (sessionSeq.current !== activeSession) {
+            return;
+          }
+          if (!reconnected && token) {
+            await startSessionVault(token, extraPeers);
+            if (sessionSeq.current !== activeSession) {
+              void stopSessionNode().catch(() => {});
+            }
+          }
+        })
+        .catch(() => {
+          if (sessionSeq.current === activeSession) {
+            needsReconnectRef.current = true;
+          }
+        });
+    }
+
+    if (!busy && needsReconnectRef.current) {
+      triggerReconnect();
+    }
+
+    function handleVisibilityChange() {
+      if (document.hidden) {
+        needsReconnectRef.current = true;
+      } else {
+        triggerReconnect();
+      }
+    }
+
+    function handleOffline() {
+      needsReconnectRef.current = true;
+    }
+
+    function handleOnline() {
+      needsReconnectRef.current = true;
+      triggerReconnect();
+    }
+
+    function handlePageHide() {
+      needsReconnectRef.current = true;
+      void stopSessionNode().catch(() => {});
+    }
+
+    function handlePageShow(event: PageTransitionEvent) {
+      if (event.persisted) {
+        needsReconnectRef.current = true;
+        triggerReconnect();
+      }
+    }
+
+    window.addEventListener("focus", triggerReconnect);
+    window.addEventListener("offline", handleOffline);
+    window.addEventListener("online", handleOnline);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("pagehide", handlePageHide);
+    window.addEventListener("pageshow", handlePageShow);
+    return () => {
+      if (retryTimer !== null) {
+        window.clearTimeout(retryTimer);
+        retryTimer = null;
+      }
+      window.removeEventListener("focus", triggerReconnect);
+      window.removeEventListener("offline", handleOffline);
+      window.removeEventListener("online", handleOnline);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("pagehide", handlePageHide);
+      window.removeEventListener("pageshow", handlePageShow);
+    };
+  }, [vaultId, token, extraPeers, busy]);
+
   async function handleLogin(event: FormEvent) {
     event.preventDefault();
     const trimmed = tokenInput.trim();
@@ -364,7 +474,7 @@ function HogvaultsApp() {
 
     setBusy(true);
     try {
-      const loaded = await fetchVault(trimmed, peerIds);
+      const loaded = await startSessionVault(trimmed, peerIds);
       sessionSeq.current += 1;
       setToken(trimmed);
       setTokenInput("");
@@ -391,6 +501,7 @@ function HogvaultsApp() {
       window.clearTimeout(celebrateTimer.current);
       celebrateTimer.current = null;
     }
+    void stopSessionNode().catch(() => {});
     setToken("");
     setExtraPeers([]);
     setShowExtraPeers(false);
@@ -402,6 +513,7 @@ function HogvaultsApp() {
     setNodeStatuses({});
     setCheckingNodes(false);
     setBusy(false);
+    setSyncingMessage(null);
     setIsPublishing(false);
     setCelebratingUids(new Set());
     setSearch("");
@@ -415,6 +527,7 @@ function HogvaultsApp() {
     }
     const activeSession = sessionSeq.current;
     setBusy(true);
+    setSyncingMessage("Reloading vault from peers…\nYour online node will stop for a moment.");
     try {
       const loaded = await fetchVault(token, extraPeers);
       if (sessionSeq.current !== activeSession) {
@@ -429,6 +542,7 @@ function HogvaultsApp() {
       }
     } finally {
       setBusy(false);
+      setSyncingMessage(null);
     }
   }
 
@@ -691,6 +805,7 @@ function HogvaultsApp() {
     const publishedUids = new Set(queue.map((item) => item.uid));
     const changeCount = queue.length;
     setBusy(true);
+    setSyncingMessage("Publishing changes…\nYour online node will stop for a moment.");
     setIsPublishing(true);
     let published;
     try {
@@ -714,6 +829,7 @@ function HogvaultsApp() {
         pushToast("error", errorMessage(error, "Publish failed."));
       }
       setBusy(false);
+      setSyncingMessage(null);
       setIsPublishing(false);
       return;
     }
@@ -723,7 +839,10 @@ function HogvaultsApp() {
     }
 
     setIsPublishing(false);
-    const nextVault = await fetchVault(token, extraPeers).catch(() => null);
+    setSyncingMessage(null);
+    const nextVault = await readActiveVault(token, vault.persistent_node_ids)
+      .catch(() => fetchVault(token, extraPeers))
+      .catch(() => null);
     if (sessionSeq.current !== activeSession) {
       return;
     }
@@ -761,7 +880,13 @@ function HogvaultsApp() {
       {busy && celebratingUids.size === 0 && (
         <div className="toast syncing">
           <span className="sync-spinner" aria-hidden="true" />
-          <span>Syncing with vault peers…<br />This can take a few seconds.</span>
+          <span>
+            {syncingMessage ? (
+              syncingMessage
+            ) : (
+              <>Syncing with vault peers…<br />This can take a few seconds.</>
+            )}
+          </span>
         </div>
       )}
       {toasts.map((toast) => (

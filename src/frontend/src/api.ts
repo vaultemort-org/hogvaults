@@ -4,7 +4,11 @@ import initWasm, {
   member_id as wasmMemberId,
   generate_member as wasmGenerateMember,
   publish_changes as wasmPublishChanges,
+  read_active_vault as wasmReadActiveVault,
+  reconnect_node as wasmReconnectNode,
   sign_admin_request as wasmSignAdminRequest,
+  start_node as wasmStartNode,
+  stop_node as wasmStopNode,
 } from "./wasm/hogvaults_wasm";
 
 export type VaultData = {
@@ -208,7 +212,11 @@ async function signedNodeRequest<T>(
   return parsed as T;
 }
 
-export async function fetchVault(token: string, extraPeers: string[] = []): Promise<VaultData> {
+async function loadVaultSnapshot(
+  token: string,
+  extraPeers: string[],
+  loader: (token: string, syncPeersJson: string) => Promise<string>,
+): Promise<VaultData> {
   await ensureWasm();
 
   let sessionMemberId: string;
@@ -238,7 +246,7 @@ export async function fetchVault(token: string, extraPeers: string[] = []): Prom
   const syncPeers = uniqueRemotePeers([extraPeers, persistentNodeIds], sessionMemberId);
   let snapshot: Omit<VaultData, "persistent_node_ids">;
   try {
-    const raw = await wasmFetchVault(token, JSON.stringify(syncPeers));
+    const raw = await loader(token, JSON.stringify(syncPeers));
     snapshot = JSON.parse(raw) as Omit<VaultData, "persistent_node_ids">;
   } catch (error) {
     throw toWasmClientError(error);
@@ -252,6 +260,48 @@ export async function fetchVault(token: string, extraPeers: string[] = []): Prom
     ...snapshot,
     persistent_node_ids: persistentNodeIds,
   };
+}
+
+export async function startSessionVault(token: string, extraPeers: string[] = []): Promise<VaultData> {
+  try {
+    return await loadVaultSnapshot(token, extraPeers, wasmStartNode);
+  } catch (error) {
+    await stopSessionNode().catch(() => {});
+    throw error;
+  }
+}
+
+export function fetchVault(token: string, extraPeers: string[] = []): Promise<VaultData> {
+  return loadVaultSnapshot(token, extraPeers, wasmFetchVault);
+}
+
+export async function readActiveVault(
+  token: string,
+  persistentNodeIds: string[],
+): Promise<VaultData> {
+  await ensureWasm();
+
+  try {
+    const raw = await wasmReadActiveVault(token);
+    const snapshot = JSON.parse(raw) as Omit<VaultData, "persistent_node_ids">;
+    return {
+      ...snapshot,
+      persistent_node_ids: persistentNodeIds,
+    };
+  } catch (error) {
+    throw toWasmClientError(error);
+  }
+}
+
+export async function stopSessionNode(): Promise<void> {
+  await ensureWasm();
+  await wasmStopNode();
+}
+
+export async function reconnectSessionNode(): Promise<boolean> {
+  await ensureWasm();
+  const raw = await wasmReconnectNode();
+  return JSON.parse(raw) as boolean;
 }
 
 export async function publishChanges(

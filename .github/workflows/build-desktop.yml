@@ -1,0 +1,42 @@
+name: Build desktop app
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-desktop
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: true
+          persist-credentials: false
+          token: ${{ secrets.VAULTEMORT_READ_TOKEN }}
+
+      - name: Free space for Docker and both Rust targets
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet
+
+      - name: Build Linux and macOS apps
+        run: NO_PORT=1 ./scripts/run-dev-env-docker.sh shell ./scripts/build-desktop.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hogvaults-desktop-Linux
+          if-no-files-found: error
+          path: |
+            src/desktop/target/release/bundle/deb/*.deb
+            src/desktop/target/release/bundle/appimage/*.AppImage
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hogvaults-desktop-macOS
+          if-no-files-found: error
+          path: src/desktop/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg

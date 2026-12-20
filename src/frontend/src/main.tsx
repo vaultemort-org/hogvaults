@@ -28,10 +28,12 @@ import {
   type QueuedChangeInput,
   type VaultData,
 } from "./api";
+import { features, type SavedConnection, type SavedConnections } from "./features";
 import { GuidesView } from "./GuidesView";
 import { MembersView } from "./MembersView";
 import { QueueSidebar, celebrationDurationMs, describeChange } from "./QueueSidebar";
 import { SecretsView } from "./SecretsView";
+import { TrashIcon } from "./TrashIcon";
 import "./styles.css";
 
 type Tab = "secrets" | "members" | "guides";
@@ -158,12 +160,16 @@ function TimedToast({ toast, onDismiss }: { toast: Toast; onDismiss: () => void 
 }
 
 function HogvaultsApp() {
+  const { savedConnections } = features;
   const [theme, setTheme] = useState<"light" | "dark">(initialTheme);
   const [token, setToken] = useState("");
   const [tokenInput, setTokenInput] = useState("");
   const [showExtraPeers, setShowExtraPeers] = useState(false);
   const [extraPeersInput, setExtraPeersInput] = useState("");
   const [extraPeers, setExtraPeers] = useState<string[]>([]);
+  const [savedConnectionNames, setSavedConnectionNames] = useState<string[]>([]);
+  const [rememberConnection, setRememberConnection] = useState(false);
+  const [connectionName, setConnectionName] = useState("");
   const [tab, setTab] = useState<Tab>("secrets");
   const [vault, setVault] = useState<VaultData | null>(null);
   const [isStale, setIsStale] = useState(false);
@@ -264,6 +270,16 @@ function HogvaultsApp() {
       localStorage.setItem(THEME_OVERRIDE_KEY, theme);
     }
   }, [theme]);
+
+  useEffect(() => {
+    if (!savedConnections) {
+      return;
+    }
+
+    savedConnections.names().then(setSavedConnectionNames, (error) => {
+      pushToast("error", errorMessage(error, "Failed to read saved connections."));
+    });
+  }, [pushToast]);
 
   const effective = useMemo<EffectiveVault>(() => {
     if (!vault) {
@@ -532,11 +548,58 @@ function HogvaultsApp() {
       peerIds = parsed.peerIds;
     }
 
+    const name = connectionName.trim();
+    if (rememberConnection && !name) {
+      pushToast("error", "Connection name is required.");
+      return;
+    }
+
+    const opened = await openVault(trimmed, peerIds);
+    if (!opened || !rememberConnection || !savedConnections) {
+      return;
+    }
+
+    try {
+      await savedConnections.save({ name, token: trimmed, peers: peerIds });
+      setSavedConnectionNames(await savedConnections.names());
+      setRememberConnection(false);
+      setConnectionName("");
+      pushToast("success", `Saved connection: ${name}.`);
+    } catch (error) {
+      pushToast("error", errorMessage(error, "Failed to save the connection."));
+    }
+  }
+
+  async function handleOpenSavedConnection(store: SavedConnections, name: string) {
+    setBusy(true);
+    let connection: SavedConnection;
+    try {
+      connection = await store.read(name);
+    } catch (error) {
+      pushToast("error", errorMessage(error, "Failed to read the saved connection."));
+      setBusy(false);
+      return;
+    }
+
+    await openVault(connection.token, connection.peers);
+  }
+
+  async function handleForgetSavedConnection(store: SavedConnections, name: string) {
+    try {
+      await store.forget(name);
+      setSavedConnectionNames(await store.names());
+      pushToast("success", `Forgot saved connection: ${name}.`);
+    } catch (error) {
+      pushToast("error", errorMessage(error, "Failed to forget the connection."));
+    }
+  }
+
+  async function openVault(sessionToken: string, peerIds: string[]): Promise<boolean> {
     setBusy(true);
     try {
-      const loaded = await startSessionVault(trimmed, peerIds);
+      const loaded = await startSessionVault(sessionToken, peerIds);
       sessionSeq.current += 1;
-      setToken(trimmed);
+      setToken(sessionToken);
       setTokenInput("");
       setExtraPeers(peerIds);
       setShowExtraPeers(false);
@@ -549,8 +612,10 @@ function HogvaultsApp() {
       setNodeStatuses({});
       setCheckingNodes(false);
       pushToast("success", "Signed in to Hogvaults.");
+      return true;
     } catch (error) {
       pushToast("error", errorMessage(error, "Sign in failed."));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -608,18 +673,20 @@ function HogvaultsApp() {
     }
   }
 
-  function handleExportVault() {
+  async function handleExportVault() {
     if (!vault) {
       return;
     }
 
-    const blob = new Blob([vault.encrypted_vault], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `vaultemort-${vault.version}.json`;
-    link.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+    try {
+      const saved = await features.saveFile(`vaultemort-${vault.version}.json`, vault.encrypted_vault);
+      if (!saved) {
+        return;
+      }
+    } catch (error) {
+      pushToast("error", errorMessage(error, "Failed to export the vault."));
+      return;
+    }
 
     pushToast("success", `Exported encrypted vault: ${formatTimestamp(vault.version)}.`);
   }
@@ -1010,7 +1077,7 @@ function HogvaultsApp() {
               title="Export Encrypted Vault"
               aria-label="Export Encrypted Vault"
               disabled={busy}
-              onClick={handleExportVault}
+              onClick={() => void handleExportVault()}
             >
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
@@ -1071,6 +1138,32 @@ function HogvaultsApp() {
           <p className="muted">
             Paste your <code>VAULTEMORT_TOKEN</code> to decrypt readable secrets, or manage and sign updates as an admin.
           </p>
+          {savedConnections && savedConnectionNames.length > 0 && (
+            <ul className="saved-connections" aria-label="Saved Connections">
+              {savedConnectionNames.map((name) => (
+                <li key={name}>
+                  <button
+                    type="button"
+                    className="saved-connection-open"
+                    disabled={busy}
+                    onClick={() => void handleOpenSavedConnection(savedConnections, name)}
+                  >
+                    {name}
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn icon-danger"
+                    title={`Forget ${name}`}
+                    aria-label={`Forget ${name}`}
+                    disabled={busy}
+                    onClick={() => void handleForgetSavedConnection(savedConnections, name)}
+                  >
+                    <TrashIcon />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
           <form onSubmit={handleLogin}>
             <label>
               Vaultemort Token
@@ -1108,6 +1201,26 @@ function HogvaultsApp() {
                 placeholder="Peer node IDs (comma or newline separated)"
                 value={extraPeersInput}
                 onChange={(event) => setExtraPeersInput(event.target.value)}
+              />
+            )}
+            {savedConnections && (
+              <label className="checkbox-row checkbox-muted">
+                <input
+                  type="checkbox"
+                  checked={rememberConnection}
+                  onChange={(event) => setRememberConnection(event.target.checked)}
+                />
+                Remember Connection
+              </label>
+            )}
+            {rememberConnection && (
+              <input
+                aria-label="Connection Name"
+                placeholder="Connection name, e.g. Production"
+                required
+                spellCheck={false}
+                value={connectionName}
+                onChange={(event) => setConnectionName(event.target.value)}
               />
             )}
             <button type="submit" className="primary" disabled={busy}>

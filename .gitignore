@@ -10,3 +10,5 @@
 .tmp/
 src/frontend/src/wasm/
 src/wasm-vaultemort-adapter/target/
+src/desktop/target/
+src/desktop/gen/

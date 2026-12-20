@@ -1,0 +1,21 @@
+{
+  "name": "hogvaults-desktop",
+  "private": true,
+  "version": "2.0.0",
+  "type": "module",
+  "packageManager": "pnpm@10.34.9",
+  "scripts": {
+    "dev": "pnpm --dir ../frontend build:wasm && vite",
+    "build": "pnpm --dir ../frontend build:wasm && tsc --noEmit && vite build",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.13.0",
+    "hogvaults-frontend": "link:../frontend"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1",
+    "typescript": "~5.9.3",
+    "vite": "^7.2.0"
+  }
+}

@@ -48,10 +48,12 @@ const publicTabs: ReadonlyArray<[Tab, string]> = [["secrets", "Sign In"], ["guid
 
 const MODAL_FADE_MS = 150;
 const TOAST_DURATION_MS = 8000;
-const TOAST_EXIT_MS = 180;
+const TOAST_EXIT_MS = 220;
 const NODE_STATUS_POLL_MS = 30000;
 const RECONNECT_COOLDOWN_MS = 3000;
 const NEWER_VERSION_POLL_MS = 10000;
+
+const DEFAULT_SYNCING_MESSAGE = "Syncing with vault peers…\nThis can take a few seconds.";
 
 const THEME_OVERRIDE_KEY = "hogvaults-theme-override";
 const prefersDark = window.matchMedia("(prefers-color-scheme: dark)");
@@ -170,6 +172,7 @@ function HogvaultsApp() {
   const [search, setSearch] = useState("");
   const [busy, setBusy] = useState(false);
   const [syncingMessage, setSyncingMessage] = useState<string | null>(null);
+  const [shownSyncingMessage, setShownSyncingMessage] = useState<string | null>(null);
   const [isPublishing, setIsPublishing] = useState(false);
   const [celebratingUids, setCelebratingUids] = useState<ReadonlySet<string>>(new Set());
   const [modal, setModal] = useState<ModalKind>(null);
@@ -230,6 +233,18 @@ function HogvaultsApp() {
     const timer = window.setTimeout(() => setShownModal(null), MODAL_FADE_MS);
     return () => window.clearTimeout(timer);
   }, [modal]);
+
+  const isSyncing = busy && celebratingUids.size === 0;
+
+  useEffect(() => {
+    if (isSyncing) {
+      setShownSyncingMessage(syncingMessage ?? DEFAULT_SYNCING_MESSAGE);
+      return;
+    }
+
+    const timer = window.setTimeout(() => setShownSyncingMessage(null), TOAST_EXIT_MS);
+    return () => window.clearTimeout(timer);
+  }, [isSyncing, syncingMessage]);
 
   useEffect(() => {
     function followSystemTheme() {
@@ -925,16 +940,10 @@ function HogvaultsApp() {
 
   const notifications = (
     <div className="toasts" aria-live="polite">
-      {busy && celebratingUids.size === 0 && (
-        <div className="toast syncing">
+      {shownSyncingMessage && (
+        <div className={isSyncing ? "toast syncing" : "toast syncing closing"}>
           <span className="sync-spinner" aria-hidden="true" />
-          <span>
-            {syncingMessage ? (
-              syncingMessage
-            ) : (
-              <>Syncing with vault peers…<br />This can take a few seconds.</>
-            )}
-          </span>
+          <span>{shownSyncingMessage}</span>
         </div>
       )}
       {toasts.map((toast) => (

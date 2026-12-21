@@ -864,13 +864,19 @@ h3 { font-size: 15px; line-height: 1.35; font-weight: 600; }
   background: var(--surface);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
   font-size: 13px;
-  transition: transform .16s ease-in, opacity .16s ease-in;
 }
 .toast span { white-space: pre-line; }
 .toast.closing {
+  transition: transform .16s ease-in, opacity .06s ease-in .1s;
   transform: translateX(calc(100% + 24px));
   opacity: 0;
   pointer-events: none;
+}
+/* The progress toast is always first, so it can leave the grid flow and slide over the result taking its place. */
+.toast.syncing.closing {
+  position: absolute;
+  width: 100%;
+  z-index: 1;
 }
 @media (prefers-reduced-motion: reduce) {
   .toast.syncing::after { animation: none; }

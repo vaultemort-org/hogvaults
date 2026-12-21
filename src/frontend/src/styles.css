@@ -452,12 +452,15 @@ h3 { font-size: 15px; line-height: 1.35; font-weight: 600; }
   flex-wrap: wrap;
 }
 .access-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   min-height: 22px;
   border: 0;
   padding: 0 3px;
   background: transparent;
-  color: var(--muted);
-  font-size: 12px;
+  color: color-mix(in srgb, var(--muted) 65%, transparent);
+  font-size: 11px;
   cursor: help;
 }
 .access-count:hover:not(:disabled) { background: transparent; color: var(--ink); }

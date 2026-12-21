@@ -48,9 +48,12 @@ const publicTabs: ReadonlyArray<[Tab, string]> = [["secrets", "Sign In"], ["guid
 
 const MODAL_FADE_MS = 150;
 const TOAST_DURATION_MS = 8000;
-const TOAST_EXIT_MS = 180;
+const TOAST_EXIT_MS = 220;
 const NODE_STATUS_POLL_MS = 30000;
 const RECONNECT_COOLDOWN_MS = 3000;
+const NEWER_VERSION_POLL_MS = 10000;
+
+const DEFAULT_SYNCING_MESSAGE = "Syncing with vault peers…\nThis can take a few seconds.";
 
 const THEME_OVERRIDE_KEY = "hogvaults-theme-override";
 const prefersDark = window.matchMedia("(prefers-color-scheme: dark)");
@@ -164,10 +167,12 @@ function HogvaultsApp() {
   const [tab, setTab] = useState<Tab>("secrets");
   const [vault, setVault] = useState<VaultData | null>(null);
   const [isStale, setIsStale] = useState(false);
+  const [newestPublishedVersion, setNewestPublishedVersion] = useState(0);
   const [queue, setQueue] = useState<QueuedChange[]>([]);
   const [search, setSearch] = useState("");
   const [busy, setBusy] = useState(false);
   const [syncingMessage, setSyncingMessage] = useState<string | null>(null);
+  const [shownSyncingMessage, setShownSyncingMessage] = useState<string | null>(null);
   const [isPublishing, setIsPublishing] = useState(false);
   const [celebratingUids, setCelebratingUids] = useState<ReadonlySet<string>>(new Set());
   const [modal, setModal] = useState<ModalKind>(null);
@@ -228,6 +233,18 @@ function HogvaultsApp() {
     const timer = window.setTimeout(() => setShownModal(null), MODAL_FADE_MS);
     return () => window.clearTimeout(timer);
   }, [modal]);
+
+  const isSyncing = busy && celebratingUids.size === 0;
+
+  useEffect(() => {
+    if (isSyncing) {
+      setShownSyncingMessage(syncingMessage ?? DEFAULT_SYNCING_MESSAGE);
+      return;
+    }
+
+    const timer = window.setTimeout(() => setShownSyncingMessage(null), TOAST_EXIT_MS);
+    return () => window.clearTimeout(timer);
+  }, [isSyncing, syncingMessage]);
 
   useEffect(() => {
     function followSystemTheme() {
@@ -354,6 +371,49 @@ function HogvaultsApp() {
       window.clearInterval(interval);
     };
   }, [vaultId, tab, checkNodeStatuses]);
+
+  const vaultVersion = vault?.version ?? 0;
+  const hasNewerVersion = newestPublishedVersion > vaultVersion;
+
+  let reloadLabel = "Reload Vault from Peers";
+  if (hasNewerVersion) {
+    reloadLabel = "Newer Vault Version Available. Reload Vault from Peers";
+  }
+
+  useEffect(() => {
+    if (!vaultVersion || busy) {
+      return;
+    }
+
+    let cancelled = false;
+
+    async function checkForNewerVersion() {
+      if (document.hidden) {
+        return;
+      }
+
+      const activeVault = await readActiveVault(token, []).catch(() => null);
+      if (cancelled || !activeVault) {
+        return;
+      }
+
+      if (activeVault.version <= Math.max(vaultVersion, newestPublishedVersion)) {
+        return;
+      }
+
+      setNewestPublishedVersion(activeVault.version);
+      pushToast(
+        "success",
+        `Newer vault version published: ${formatTimestamp(activeVault.version)}.\nReload the vault to see it.`,
+      );
+    }
+
+    const interval = window.setInterval(() => void checkForNewerVersion(), NEWER_VERSION_POLL_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
+  }, [token, vaultVersion, newestPublishedVersion, busy, pushToast]);
 
   useEffect(() => {
     if (!vaultId) {
@@ -483,6 +543,7 @@ function HogvaultsApp() {
       setExtraPeersInput("");
       setVault(loaded);
       setIsStale(false);
+      setNewestPublishedVersion(0);
       setQueue([]);
       setMemberTokens({});
       setNodeStatuses({});
@@ -508,6 +569,7 @@ function HogvaultsApp() {
     setExtraPeersInput("");
     setVault(null);
     setIsStale(false);
+    setNewestPublishedVersion(0);
     setQueue([]);
     setMemberTokens({});
     setNodeStatuses({});
@@ -860,6 +922,7 @@ function HogvaultsApp() {
         const changes = changeCount === 1 ? "1 change" : `${changeCount} changes`;
         pushToast("success", `Published version: ${formatTimestamp(published.version)}\n(${changes}).`);
       } else {
+        setNewestPublishedVersion(published.version);
         pushToast(
           "error",
           `Published version: ${formatTimestamp(published.version)}, but reloading the vault failed. Click Reload Vault from Peers.`,
@@ -877,16 +940,10 @@ function HogvaultsApp() {
 
   const notifications = (
     <div className="toasts" aria-live="polite">
-      {busy && celebratingUids.size === 0 && (
-        <div className="toast syncing">
+      {shownSyncingMessage && (
+        <div className={isSyncing ? "toast syncing" : "toast syncing closing"}>
           <span className="sync-spinner" aria-hidden="true" />
-          <span>
-            {syncingMessage ? (
-              syncingMessage
-            ) : (
-              <>Syncing with vault peers…<br />This can take a few seconds.</>
-            )}
-          </span>
+          <span>{shownSyncingMessage}</span>
         </div>
       )}
       {toasts.map((toast) => (
@@ -966,9 +1023,9 @@ function HogvaultsApp() {
           {vault && (
             <button
               type="button"
-              className="icon-btn"
-              title="Reload Vault from Peers"
-              aria-label="Reload Vault from Peers"
+              className={`icon-btn ${hasNewerVersion ? "has-update" : ""}`}
+              title={reloadLabel}
+              aria-label={reloadLabel}
               disabled={busy}
               onClick={() => void handleReloadLatest()}
             >

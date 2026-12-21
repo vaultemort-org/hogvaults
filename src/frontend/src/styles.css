@@ -452,12 +452,15 @@ h3 { font-size: 15px; line-height: 1.35; font-weight: 600; }
   flex-wrap: wrap;
 }
 .access-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   min-height: 22px;
   border: 0;
   padding: 0 3px;
   background: transparent;
-  color: var(--muted);
-  font-size: 12px;
+  color: color-mix(in srgb, var(--muted) 65%, transparent);
+  font-size: 11px;
   cursor: help;
 }
 .access-count:hover:not(:disabled) { background: transparent; color: var(--ink); }
@@ -529,6 +532,26 @@ h3 { font-size: 15px; line-height: 1.35; font-weight: 600; }
 .node-status-dot.persistent-offline { background: var(--remove-border); }
 .node-status-dot.checking { animation: status-pulse 1.2s ease-in-out infinite; }
 .icon-btn .spin { animation: spin 0.9s linear infinite; }
+.icon-btn.has-update {
+  position: relative;
+  color: var(--amber-ink);
+  border-color: var(--amber-border);
+  background: var(--amber-bg);
+}
+.icon-btn.has-update:hover:not(:disabled) { border-color: var(--amber-border); background: color-mix(in srgb, var(--amber-border) 22%, var(--surface)); }
+.icon-btn.has-update::after {
+  content: "";
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--canvas);
+  border-radius: 999px;
+  background: var(--amber-border);
+  animation: update-ping 1.6s ease-out infinite;
+}
+@keyframes update-ping { from { box-shadow: 0 0 0 0 var(--amber-border); } to { box-shadow: 0 0 0 7px color-mix(in srgb, var(--amber-border) 0%, transparent); } }
 @keyframes status-pulse {
   0%, 100% { opacity: 0.25; }
   50% { opacity: 0.7; }
@@ -841,17 +864,24 @@ h3 { font-size: 15px; line-height: 1.35; font-weight: 600; }
   background: var(--surface);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
   font-size: 13px;
-  transition: transform .16s ease-in, opacity .16s ease-in;
 }
 .toast span { white-space: pre-line; }
 .toast.closing {
+  transition: transform .16s ease-in, opacity .06s ease-in .1s;
   transform: translateX(calc(100% + 24px));
   opacity: 0;
   pointer-events: none;
 }
+/* The progress toast is always first, so it can leave the grid flow and slide over the result taking its place. */
+.toast.syncing.closing {
+  position: absolute;
+  width: 100%;
+  z-index: 1;
+}
 @media (prefers-reduced-motion: reduce) {
   .toast.syncing::after { animation: none; }
   .toast.closing { transition: none; }
+  .icon-btn.has-update::after { animation: none; }
 }
 .toast.error { color: var(--error); }
 .toast.syncing { justify-content: flex-start; }

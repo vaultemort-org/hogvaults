@@ -610,7 +610,7 @@ function buildAdminBrowserStation(pickables: THREE.Object3D[]): {
   });
 
   const screen = new THREE.Mesh(new THREE.PlaneGeometry(1.42, 0.84), screenMaterial);
-  screen.position.set(0, 0.5, 0.05);
+  screen.position.set(0, 0.5, 0.09);
   lidGroup.add(screen);
 
   const haloGeometry = new THREE.RingGeometry(1.36, 1.44, 48);

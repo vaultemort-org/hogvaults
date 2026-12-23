@@ -250,7 +250,17 @@ export function updateNodeLabels(
 
     const activeMachines = app.machines.filter((machine) => machine.active);
     const readableCount = secrets.filter((secret) => canIdentityReadSecret(app.id, secret)).length;
+
+    if (activeMachines.length === 0) {
+      dot.style.background = "#94a3b8";
+      meta.textContent = "Replacing machines…";
+      badge.className = "node-label-badge badge-warn";
+      badge.textContent = "Deploying";
+      continue;
+    }
+
     const allOffline = activeMachines.every((machine) => machine.status === "offline");
+    const allBooting = activeMachines.every((machine) => machine.status === "booting");
     const version = activeMachines[0].vaultVersion;
 
     if (allOffline || (app.id === "hogvaults" && hogvaultsOffline)) {
@@ -258,6 +268,19 @@ export function updateNodeLabels(
       meta.textContent = `${activeMachines.length} machines`;
       badge.className = "node-label-badge badge-alert";
       badge.textContent = "Offline";
+      continue;
+    }
+
+    if (allBooting) {
+      dot.style.background = "#94a3b8";
+      meta.textContent = `${activeMachines.length} new machines`;
+      badge.className = "node-label-badge badge-warn";
+      if (app.id === "hogvaults") {
+        badge.textContent = "Fetching locked vault…";
+      } else {
+        badge.textContent = "Waiting for vault…";
+      }
+
       continue;
     }
 
@@ -280,7 +303,7 @@ export function updateNodeLabels(
       badge.textContent = "Unchanged · Still running";
     } else if (app.id === "hogvaults") {
       badge.className = "node-label-badge badge-locked";
-      badge.textContent = "Backup · Cannot read secrets";
+      badge.textContent = "Stored · Cannot read secrets";
     } else {
       badge.className = "node-label-badge badge-ok";
       badge.textContent = `Reads ${readableCount} secrets`;

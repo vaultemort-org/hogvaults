@@ -216,6 +216,9 @@ export function updateMachineVisuals(
       if (machine.status === "offline") {
         visual.chassisMaterial.color.lerp(new THREE.Color(0x646973), Math.min(1, dt * 6));
         visual.vaultMaterial.color.lerp(new THREE.Color(0x94a3b8), Math.min(1, dt * 6));
+      } else if (machine.status === "booting") {
+        visual.chassisMaterial.color.lerp(new THREE.Color(0x8a909b), Math.min(1, dt * 7));
+        visual.vaultMaterial.color.lerp(new THREE.Color(0xe5e7eb), Math.min(1, dt * 7));
       } else {
         const versionColor = new THREE.Color(vaultVersionToNumber(machine.vaultVersion));
         const serverBodyColor = versionColor.clone().multiplyScalar(0.55);

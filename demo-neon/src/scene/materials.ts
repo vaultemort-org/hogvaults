@@ -104,6 +104,10 @@ export function statusToLedColor(status: MachineStatus): number {
     return 0x16a34a;
   }
 
+  if (status === "booting") {
+    return 0xe2e8f0;
+  }
+
   if (status === "verifying") {
     return 0xd97706;
   }

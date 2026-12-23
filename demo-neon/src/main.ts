@@ -6,6 +6,7 @@ import {
   type AppId,
   type FlyApp,
   type IdentityId,
+  type MachineStatus,
   type VaultSecret,
 } from "./data/topology";
 import { buildDiorama, triggerMachinePulse, updateMachineVisuals } from "./scene/diorama";
@@ -30,8 +31,6 @@ const GOSSIP_NEIGHBORS: Record<AppId, AppId[]> = {
   "angelux-app": ["prosusshop-jp-app", "rnr-uriwake"],
 };
 
-type BackupPhase = "all-dead" | "backup-added" | "recovered";
-
 type PresentationState = {
   chapterIndex: number;
   vaultVersion: number;
@@ -39,7 +38,6 @@ type PresentationState = {
   secrets: VaultSecret[];
   adminActive: boolean;
   hoveredIdentity: IdentityId | null;
-  backupPhase: BackupPhase;
   autoplay: boolean;
 };
 
@@ -60,7 +58,6 @@ const state: PresentationState = {
   secrets: createInitialSecrets(),
   adminActive: false,
   hoveredIdentity: null,
-  backupPhase: "all-dead",
   autoplay: false,
 };
 
@@ -204,8 +201,9 @@ function goToChapter(index: number): void {
   }
 }
 
-function setAppMachinesStatus(app: FlyApp, status: "running" | "offline"): void {
+function setAppMachinesStatus(app: FlyApp, status: MachineStatus, active = true): void {
   for (const machine of app.machines) {
+    machine.active = active;
     machine.status = status;
     machine.vaultVersion = state.vaultVersion;
   }
@@ -220,7 +218,7 @@ function applyChapterTopology(index: number): void {
   const angelux = findAppById("angelux-app");
 
   for (const app of state.apps) {
-    setAppMachinesStatus(app, "running");
+    setAppMachinesStatus(app, "running", true);
   }
 
   if (index === 0) {
@@ -244,7 +242,7 @@ function applyChapterTopology(index: number): void {
     angelux.active = false;
 
     scheduleChapterTimer(600, () => {
-      scaleMosThirdMachine(true);
+      addMosThirdMachine();
     });
     return;
   }
@@ -305,9 +303,38 @@ function applyChapterTopology(index: number): void {
     return;
   }
 
-  // Chapter 6: All apps go dead -> mesh is dead -> add hogvaults backup
+  if (index === 5) {
+    state.adminActive = false;
+    hogvaults.active = false;
+    mos.active = true;
+    mosThird.active = true;
+    rnr.active = true;
+    prosus.active = true;
+    angelux.active = true;
+
+    scheduleChapterTimer(650, () => {
+      runDeploymentDemo();
+    });
+    return;
+  }
+
+  if (index === 6) {
+    state.adminActive = false;
+    hogvaults.active = false;
+    mos.active = true;
+    mosThird.active = true;
+    rnr.active = true;
+    prosus.active = true;
+    angelux.active = true;
+
+    scheduleChapterTimer(550, () => {
+      runStaggeredOutage();
+    });
+    return;
+  }
+
+  // Chapter 8: Periodic hogvaults backup node appearing, fetching, storing, and disconnecting in infinite cycles
   state.adminActive = false;
-  state.backupPhase = "all-dead";
   hogvaults.active = false;
   mos.active = true;
   mosThird.active = true;
@@ -315,119 +342,165 @@ function applyChapterTopology(index: number): void {
   prosus.active = true;
   angelux.active = true;
 
-  scheduleChapterTimer(550, () => {
-    setAppMachinesStatus(mos, "offline");
-    setAppMachinesStatus(rnr, "offline");
-    setAppMachinesStatus(prosus, "offline");
-    setAppMachinesStatus(angelux, "offline");
-    updateRevisionBadge();
-    setLiveComment(
-      "Mesh Dead · 0 Online Peers",
-      "Every app went offline at once — without an always-on backup, no machine is left to share the vault.",
-      true,
-    );
+  scheduleChapterTimer(500, () => {
+    runBackupCycle();
   });
 }
 
-function advanceBackupDemo(): void {
-  const hogvaults = findAppById("hogvaults");
-  const mos = findAppById("ec-mos-jp-gift-app");
-  const rnr = findAppById("rnr-uriwake");
-  const prosus = findAppById("prosusshop-jp-app");
-  const angelux = findAppById("angelux-app");
-
-  if (state.backupPhase === "all-dead") {
-    state.backupPhase = "backup-added";
-    hogvaults.active = true;
-    setAppMachinesStatus(hogvaults, "running");
-    for (const machine of hogvaults.machines) {
-      triggerMachinePulse(diorama, machine.id, 0x16a34a);
-    }
-
-    updateRevisionBadge();
-    setLiveComment(
-      "Backup Online · hogvaults",
-      "The hogvaults server stays online 24/7 holding the locked vault — while still unable to read any secret.",
-    );
-    return;
-  }
-
-  if (state.backupPhase === "backup-added") {
-    state.backupPhase = "recovered";
-    setAppMachinesStatus(mos, "running");
-    setAppMachinesStatus(rnr, "running");
-    setAppMachinesStatus(prosus, "running");
-    setAppMachinesStatus(angelux, "running");
-    updateRevisionBadge();
-
-    const recoveredApps: AppId[] = [
-      "ec-mos-jp-gift-app",
-      "rnr-uriwake",
-      "prosusshop-jp-app",
-      "angelux-app",
-    ];
-    const versionColorHex = vaultVersionToNumber(state.vaultVersion);
-    for (const appId of recoveredApps) {
-      const app = findAppById(appId);
-      spawnPacket(packets, diorama, "hogvaults", appId, {
-        colorHex: versionColorHex,
-        speed: 0.95,
-        onArrive: () => {
-          for (const machine of app.machines) {
-            triggerMachinePulse(diorama, machine.id, versionColorHex);
-          }
-        },
-      });
-    }
-
-    setLiveComment(
-      "Apps Recovered",
-      "When apps start back up, they immediately copy the locked vault from hogvaults and resume.",
-    );
-    return;
-  }
-
-  state.backupPhase = "all-dead";
-  hogvaults.active = false;
-  setAppMachinesStatus(mos, "offline");
-  setAppMachinesStatus(rnr, "offline");
-  setAppMachinesStatus(prosus, "offline");
-  setAppMachinesStatus(angelux, "offline");
-  updateRevisionBadge();
-  setLiveComment(
-    "Mesh Dead · 0 Online Peers",
-    "Every app went offline at once — without an always-on backup, no machine is left to share the vault.",
-    true,
-  );
-}
-
-function scaleMosThirdMachine(enable: boolean): void {
+function addMosThirdMachine(): void {
   const mos = findAppById("ec-mos-jp-gift-app");
   const mosThird = mos.machines.find((machine) => machine.id === "ec-mos-nrt-c")!;
 
-  mosThird.active = enable;
+  mosThird.active = true;
   mosThird.status = "running";
   mosThird.vaultVersion = state.vaultVersion;
   updateRevisionBadge();
 
-  if (enable) {
-    triggerMachinePulse(diorama, mosThird.id, 0x16a34a);
+  triggerMachinePulse(diorama, mosThird.id, vaultVersionToNumber(state.vaultVersion));
+  setLiveComment(
+    "Scaled Up · 3 Machines",
+    "The new machine copied the locked vault from its neighbors and unlocked its secrets automatically.",
+  );
+}
+
+function runDeploymentDemo(): void {
+  clearChapterTimers();
+  const mos = findAppById("ec-mos-jp-gift-app");
+
+  setAppMachinesStatus(mos, "offline", false);
+  updateRevisionBadge();
+  setLiveComment(
+    "Deploying · ec-mos-jp-gift-app",
+    "Old machines are shutting down as a new version of ec-mos-jp-gift-app deploys.",
+  );
+
+  scheduleChapterTimer(900, () => {
+    setAppMachinesStatus(mos, "booting", true);
+    updateRevisionBadge();
     setLiveComment(
-      "Scaled Up · 3 Machines",
-      "The new machine copied the locked vault from its neighbors and unlocked its secrets automatically.",
+      "New Machines Online",
+      "Three brand-new empty machines started up — waiting to receive the locked vault from peers.",
     );
-  } else {
-    setLiveComment(
-      "Scaled Down · 2 Machines",
-      "The 3rd machine shut down while the other 2 machines keep running without interruption.",
-    );
+  });
+
+  scheduleChapterTimer(1850, () => {
+    const versionColorHex = vaultVersionToNumber(state.vaultVersion);
+    spawnPacket(packets, diorama, "rnr-uriwake", "ec-mos-jp-gift-app", {
+      colorHex: versionColorHex,
+      speed: 0.9,
+      onArrive: () => {
+        setAppMachinesStatus(mos, "running", true);
+        updateRevisionBadge();
+        for (const machine of mos.machines) {
+          triggerMachinePulse(diorama, machine.id, versionColorHex);
+        }
+
+        setLiveComment(
+          `Vault Synced · v${state.vaultVersion}`,
+          "Peers automatically sent the latest locked vault to the new machines, and ec-mos-jp-gift-app is live.",
+        );
+      },
+    });
+  });
+}
+
+function runStaggeredOutage(): void {
+  clearChapterTimers();
+
+  const outageOrder: Array<Exclude<AppId, "hogvaults">> = [
+    "angelux-app",
+    "prosusshop-jp-app",
+    "rnr-uriwake",
+    "ec-mos-jp-gift-app",
+  ];
+
+  for (const appId of outageOrder) {
+    setAppMachinesStatus(findAppById(appId), "running", true);
   }
+
+  updateRevisionBadge();
+
+  outageOrder.forEach((appId, step) => {
+    scheduleChapterTimer(step * 700, () => {
+      const app = findAppById(appId);
+      setAppMachinesStatus(app, "offline", true);
+      updateRevisionBadge();
+
+      if (step < outageOrder.length - 1) {
+        setLiveComment(
+          `App Offline · ${app.name}`,
+          `${app.name} went offline, while the remaining apps still keep the vault alive.`,
+          true,
+        );
+      } else {
+        setLiveComment(
+          "Mesh Dead · 0 Online Peers",
+          "The last app went offline — with nobody left online, the mesh cannot share the vault anymore.",
+          true,
+        );
+      }
+    });
+  });
+}
+
+function runBackupCycle(): void {
+  const hogvaults = findAppById("hogvaults");
+  const versionColorHex = vaultVersionToNumber(state.vaultVersion);
+
+  // 1. Appear & connect
+  hogvaults.active = true;
+  setAppMachinesStatus(hogvaults, "booting", true);
+  updateRevisionBadge();
+  setLiveComment(
+    "Backup Connecting · hogvaults",
+    "The hogvaults backup server wakes up and connects to fetch the latest locked vault.",
+  );
+
+  // 2. Fetch vault from live app
+  scheduleChapterTimer(950, () => {
+    spawnPacket(packets, diorama, "ec-mos-jp-gift-app", "hogvaults", {
+      colorHex: versionColorHex,
+      speed: 0.9,
+      onArrive: () => {
+        if (state.chapterIndex !== 7) {
+          return;
+        }
+
+        // 3. Store locked vault
+        setAppMachinesStatus(hogvaults, "running", true);
+        updateRevisionBadge();
+        for (const machine of hogvaults.machines) {
+          triggerMachinePulse(diorama, machine.id, versionColorHex);
+        }
+
+        setLiveComment(
+          `Backup Stored · v${state.vaultVersion}`,
+          "hogvaults saved the locked vault (reading 0 secrets) so it stays safe even if every app goes down.",
+        );
+      },
+    });
+  });
+
+  // 4. Disconnect
+  scheduleChapterTimer(3500, () => {
+    hogvaults.active = false;
+    updateRevisionBadge();
+    setLiveComment(
+      "Backup Disconnected",
+      "Backup saved — hogvaults disconnects until the next automatic sync cycle.",
+    );
+  });
+
+  // 5. Repeat infinitely while on Step 8
+  scheduleChapterTimer(5600, () => {
+    runBackupCycle();
+  });
 }
 
 function joinAppToMesh(appId: Exclude<AppId, "ec-mos-jp-gift-app">, seedPeer: IdentityId): void {
   const app = findAppById(appId);
   app.active = true;
-  setAppMachinesStatus(app, "running");
+  setAppMachinesStatus(app, "running", true);
   updateRevisionBadge();
 
   const versionColorHex = vaultVersionToNumber(state.vaultVersion);
@@ -468,34 +541,12 @@ function getChapterActionLabel(action: ChapterAction | null): string | null {
     return null;
   }
 
-  if (action.id === "scale-mos") {
-    const mos = findAppById("ec-mos-jp-gift-app");
-    const mosThird = mos.machines.find((machine) => machine.id === "ec-mos-nrt-c")!;
-    if (mosThird.active) {
-      return "Remove 3rd Machine";
-    }
-
-    return "Add 3rd Machine";
-  }
-
   if (action.id === "toggle-laptop") {
     if (state.adminActive) {
       return "Close Admin Laptop";
     }
 
     return "Open Admin Laptop";
-  }
-
-  if (action.id === "backup-demo") {
-    if (state.backupPhase === "all-dead") {
-      return "Add hogvaults Backup";
-    }
-
-    if (state.backupPhase === "backup-added") {
-      return "Recover Apps from Backup";
-    }
-
-    return "Simulate All Apps Dead";
   }
 
   return action.label;
@@ -543,13 +594,6 @@ function setLiveComment(tag: string, comment: string, isAlert = false): void {
 }
 
 function handleChapterAction(action: ChapterAction): void {
-  if (action.id === "scale-mos") {
-    const mos = findAppById("ec-mos-jp-gift-app");
-    const mosThird = mos.machines.find((machine) => machine.id === "ec-mos-nrt-c")!;
-    scaleMosThirdMachine(!mosThird.active);
-    return;
-  }
-
   if (action.id === "toggle-laptop") {
     toggleAdminLaptop();
     return;
@@ -560,8 +604,13 @@ function handleChapterAction(action: ChapterAction): void {
     return;
   }
 
-  if (action.id === "backup-demo") {
-    advanceBackupDemo();
+  if (action.id === "replay-deploy") {
+    runDeploymentDemo();
+    return;
+  }
+
+  if (action.id === "replay-outage") {
+    runStaggeredOutage();
   }
 }
 

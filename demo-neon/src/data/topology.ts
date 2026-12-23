@@ -9,6 +9,7 @@ export type IdentityId = "root" | "admin-browser" | AppId;
 
 export type MachineStatus =
   | "running"
+  | "booting"
   | "verifying"
   | "restarting"
   | "unchanged"

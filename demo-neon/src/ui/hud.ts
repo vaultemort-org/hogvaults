@@ -12,33 +12,42 @@ import type { DioramaScene } from "../scene/diorama";
 import { vaultVersionToHex } from "../scene/materials";
 import type { StageHandle } from "../scene/stage";
 
-export type FocusCaptionState = {
-  tag: string;
-  comment: string;
-  actionLabel: string | null;
-  tone?: "default" | "live" | "alert";
-};
-
-export function renderFocusCaption(
+export function renderStoryHistory(
   container: HTMLElement,
-  caption: FocusCaptionState,
+  activeIndex: number,
+  actionLabel: string | null,
   onAction: () => void,
 ): void {
-  container.classList.toggle("is-live", caption.tone === "live");
-  container.classList.toggle("is-alert", caption.tone === "alert");
+  const linesHtml: string[] = [];
+  for (let index = 0; index <= activeIndex; index += 1) {
+    const chapter = CHAPTERS[index];
+    let currentClass = "";
+    if (index === activeIndex) {
+      currentClass = " is-current";
+    }
+
+    linesHtml.push(`
+      <div class="story-line${currentClass}">
+        <span class="story-num">${escapeHtml(chapter.tag)}</span>
+        <span>${escapeHtml(chapter.comment)}</span>
+      </div>
+    `);
+  }
 
   let buttonHtml = "";
-  if (caption.actionLabel !== null) {
-    buttonHtml = `<button class="action-btn" type="button" data-focus-action>${escapeHtml(caption.actionLabel)}</button>`;
+  if (actionLabel !== null) {
+    buttonHtml = `<button class="action-btn" type="button" data-focus-action>${escapeHtml(actionLabel)}</button>`;
   }
 
   container.innerHTML = `
-    <div class="focus-caption-copy">
-      <div class="focus-caption-tag">${escapeHtml(caption.tag)}</div>
-      <p class="focus-caption-text">${escapeHtml(caption.comment)}</p>
-    </div>
+    <div class="story-log" data-story-log>${linesHtml.join("")}</div>
     ${buttonHtml}
   `;
+
+  const log = container.querySelector<HTMLElement>("[data-story-log]");
+  if (log) {
+    log.scrollTop = log.scrollHeight;
+  }
 
   const actionButton = container.querySelector<HTMLButtonElement>("[data-focus-action]");
   if (actionButton) {
@@ -263,9 +272,14 @@ export function updateNodeLabels(
     const allBooting = activeMachines.every((machine) => machine.status === "booting");
     const version = activeMachines[0].vaultVersion;
 
+    let machineWord = "machines";
+    if (activeMachines.length === 1) {
+      machineWord = "machine";
+    }
+
     if (allOffline || (app.id === "hogvaults" && hogvaultsOffline)) {
       dot.style.background = "#94a3b8";
-      meta.textContent = `${activeMachines.length} machines`;
+      meta.textContent = `${activeMachines.length} ${machineWord}`;
       badge.className = "node-label-badge badge-alert";
       badge.textContent = "Offline";
       continue;
@@ -273,7 +287,7 @@ export function updateNodeLabels(
 
     if (allBooting) {
       dot.style.background = "#94a3b8";
-      meta.textContent = `${activeMachines.length} new machines`;
+      meta.textContent = `${activeMachines.length} ${machineWord}`;
       badge.className = "node-label-badge badge-warn";
       if (app.id === "hogvaults") {
         badge.textContent = "Fetching locked vault…";
@@ -290,7 +304,7 @@ export function updateNodeLabels(
     const anyVerifying = activeMachines.some((machine) => machine.status === "verifying");
     const anyUnchanged = activeMachines.some((machine) => machine.status === "unchanged");
 
-    meta.textContent = `${activeMachines.length} machines · v${version}`;
+    meta.textContent = `${activeMachines.length} ${machineWord} · v${version}`;
 
     if (anyRestarting) {
       badge.className = "node-label-badge badge-warn";

@@ -21,9 +21,8 @@ export const CHAPTERS: ChapterDefinition[] = [
   {
     index: 0,
     shortTitle: "First App",
-    tag: "01 / 08 · One App, Two Machines",
-    comment:
-      "Each machine keeps its own locked copy of the vault and unlocks only the secrets under /ec-mos-jp-gift-app/.",
+    tag: "01",
+    comment: "ec-mos-jp-gift-app starts with 2 machines and its own locked secrets.",
     cameraPosition: [0.2, 7.6, 10.6],
     cameraTarget: [0.2, 0.3, 3.4],
     defaultXrayIdentity: null,
@@ -32,9 +31,8 @@ export const CHAPTERS: ChapterDefinition[] = [
   {
     index: 1,
     shortTitle: "Scale Up",
-    tag: "02 / 08 · Adding a Machine",
-    comment:
-      "When a 3rd machine starts up, it automatically copies the locked vault from its neighbors and starts running.",
+    tag: "02",
+    comment: "A 3rd machine joins and copies the locked vault from its neighbors.",
     cameraPosition: [0.2, 7.6, 10.6],
     cameraTarget: [0.2, 0.3, 3.4],
     defaultXrayIdentity: null,
@@ -43,9 +41,8 @@ export const CHAPTERS: ChapterDefinition[] = [
   {
     index: 2,
     shortTitle: "More Apps",
-    tag: "03 / 08 · Growing the Fleet",
-    comment:
-      "Other Fly.io apps join the same network — hover any app to see which secret paths it can unlock.",
+    tag: "03",
+    comment: "Other apps join the mesh — hover any app to see what it can read.",
     cameraPosition: [2.8, 13.4, 15.0],
     cameraTarget: [2.6, 0, -0.8],
     defaultXrayIdentity: null,
@@ -54,20 +51,18 @@ export const CHAPTERS: ChapterDefinition[] = [
   {
     index: 3,
     shortTitle: "Change",
-    tag: "04 / 08 · Updating via Hogvaults",
-    comment:
-      "An admin updates a secret on their laptop with Hogvaults, and only the app that uses that secret restarts.",
+    tag: "04",
+    comment: "Admin updates a secret in Hogvaults; only the affected app restarts.",
     cameraPosition: [-1.2, 12.6, 15.2],
     cameraTarget: [-0.8, 0.2, 0.4],
     defaultXrayIdentity: null,
-    action: { id: "rotate-target", label: "Update rnr-uriwake Instead", targetApp: "rnr-uriwake" },
+    action: { id: "rotate-target", label: "Update rnr-uriwake", targetApp: "rnr-uriwake" },
   },
   {
     index: 4,
     shortTitle: "No Laptop",
-    tag: "05 / 08 · Admin Laptop Not Needed",
-    comment:
-      "Once the update is sent, the admin laptop can close — the apps stay online and keep syncing directly.",
+    tag: "05",
+    comment: "Admin laptop closes — apps stay online and keep syncing directly.",
     cameraPosition: [2.4, 13.4, 15.0],
     cameraTarget: [2.0, 0, -0.6],
     defaultXrayIdentity: null,
@@ -76,20 +71,18 @@ export const CHAPTERS: ChapterDefinition[] = [
   {
     index: 5,
     shortTitle: "Deploy",
-    tag: "06 / 08 · App Deployment",
-    comment:
-      "When a deployment replaces an app's machines, the brand-new machines automatically receive the latest locked vault from peers.",
+    tag: "06",
+    comment: "Deploying replaces machines; peers send them the latest vault.",
     cameraPosition: [1.4, 10.4, 13.6],
     cameraTarget: [1.4, 0.2, 1.4],
     defaultXrayIdentity: null,
-    action: { id: "replay-deploy", label: "Replay Deployment" },
+    action: { id: "replay-deploy", label: "Replay Deploy" },
   },
   {
     index: 6,
     shortTitle: "Mesh Dead",
-    tag: "07 / 08 · If All Apps Go Offline",
-    comment:
-      "If apps shut down one by one until none remain, the mesh has no peer left online to share the vault.",
+    tag: "07",
+    comment: "If every app shuts down, no peer is left and the mesh dies.",
     cameraPosition: [2.4, 13.6, 15.2],
     cameraTarget: [2.0, 0, -0.8],
     defaultXrayIdentity: null,
@@ -98,9 +91,8 @@ export const CHAPTERS: ChapterDefinition[] = [
   {
     index: 7,
     shortTitle: "Backup",
-    tag: "08 / 08 · Periodic Backup Node",
-    comment:
-      "A hogvaults backup server connects, fetches and stores the locked vault without reading any secret, then disconnects on a repeating cycle.",
+    tag: "08",
+    comment: "One hogvaults backup node periodically saves the locked vault (reads 0 secrets).",
     cameraPosition: [-1.2, 14.4, 16.4],
     cameraTarget: [-0.8, 0, -0.8],
     defaultXrayIdentity: null,

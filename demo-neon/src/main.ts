@@ -15,9 +15,9 @@ import { createPacketSystem, spawnPacket, updatePackets } from "./scene/packets"
 import { createStage, type PickResult } from "./scene/stage";
 import {
   createNodeLabels,
-  renderFocusCaption,
   renderHoverCard,
   renderStepper,
+  renderStoryHistory,
   updateNodeLabels,
 } from "./ui/hud";
 
@@ -92,10 +92,8 @@ btnAutoplay.addEventListener("click", () => {
   syncTopbarButtons();
   if (state.autoplay) {
     scheduleAutoplayTick();
-    setLiveComment("Auto Tour", "Advancing automatically every 9 seconds — click Auto Tour to pause.");
   } else {
     clearAutoplayTimer();
-    renderChapterCaption();
   }
 });
 
@@ -295,10 +293,7 @@ function applyChapterTopology(index: number): void {
     scheduleChapterTimer(750, () => {
       state.adminActive = false;
       spawnPeerHeartbeat();
-      setLiveComment(
-        "Admin Laptop Closed",
-        "The laptop is offline, yet all 4 apps keep running and syncing directly with each other.",
-      );
+      renderChapterCaption();
     });
     return;
   }
@@ -333,7 +328,6 @@ function applyChapterTopology(index: number): void {
     return;
   }
 
-  // Chapter 8: Periodic hogvaults backup node appearing, fetching, storing, and disconnecting in infinite cycles
   state.adminActive = false;
   hogvaults.active = false;
   mos.active = true;
@@ -357,10 +351,6 @@ function addMosThirdMachine(): void {
   updateRevisionBadge();
 
   triggerMachinePulse(diorama, mosThird.id, vaultVersionToNumber(state.vaultVersion));
-  setLiveComment(
-    "Scaled Up · 3 Machines",
-    "The new machine copied the locked vault from its neighbors and unlocked its secrets automatically.",
-  );
 }
 
 function runDeploymentDemo(): void {
@@ -369,18 +359,10 @@ function runDeploymentDemo(): void {
 
   setAppMachinesStatus(mos, "offline", false);
   updateRevisionBadge();
-  setLiveComment(
-    "Deploying · ec-mos-jp-gift-app",
-    "Old machines are shutting down as a new version of ec-mos-jp-gift-app deploys.",
-  );
 
   scheduleChapterTimer(900, () => {
     setAppMachinesStatus(mos, "booting", true);
     updateRevisionBadge();
-    setLiveComment(
-      "New Machines Online",
-      "Three brand-new empty machines started up — waiting to receive the locked vault from peers.",
-    );
   });
 
   scheduleChapterTimer(1850, () => {
@@ -394,11 +376,6 @@ function runDeploymentDemo(): void {
         for (const machine of mos.machines) {
           triggerMachinePulse(diorama, machine.id, versionColorHex);
         }
-
-        setLiveComment(
-          `Vault Synced · v${state.vaultVersion}`,
-          "Peers automatically sent the latest locked vault to the new machines, and ec-mos-jp-gift-app is live.",
-        );
       },
     });
   });
@@ -425,20 +402,6 @@ function runStaggeredOutage(): void {
       const app = findAppById(appId);
       setAppMachinesStatus(app, "offline", true);
       updateRevisionBadge();
-
-      if (step < outageOrder.length - 1) {
-        setLiveComment(
-          `App Offline · ${app.name}`,
-          `${app.name} went offline, while the remaining apps still keep the vault alive.`,
-          true,
-        );
-      } else {
-        setLiveComment(
-          "Mesh Dead · 0 Online Peers",
-          "The last app went offline — with nobody left online, the mesh cannot share the vault anymore.",
-          true,
-        );
-      }
     });
   });
 }
@@ -447,16 +410,10 @@ function runBackupCycle(): void {
   const hogvaults = findAppById("hogvaults");
   const versionColorHex = vaultVersionToNumber(state.vaultVersion);
 
-  // 1. Appear & connect
   hogvaults.active = true;
   setAppMachinesStatus(hogvaults, "booting", true);
   updateRevisionBadge();
-  setLiveComment(
-    "Backup Connecting · hogvaults",
-    "The hogvaults backup server wakes up and connects to fetch the latest locked vault.",
-  );
 
-  // 2. Fetch vault from live app
   scheduleChapterTimer(950, () => {
     spawnPacket(packets, diorama, "ec-mos-jp-gift-app", "hogvaults", {
       colorHex: versionColorHex,
@@ -466,32 +423,20 @@ function runBackupCycle(): void {
           return;
         }
 
-        // 3. Store locked vault
         setAppMachinesStatus(hogvaults, "running", true);
         updateRevisionBadge();
         for (const machine of hogvaults.machines) {
           triggerMachinePulse(diorama, machine.id, versionColorHex);
         }
-
-        setLiveComment(
-          `Backup Stored · v${state.vaultVersion}`,
-          "hogvaults saved the locked vault (reading 0 secrets) so it stays safe even if every app goes down.",
-        );
       },
     });
   });
 
-  // 4. Disconnect
   scheduleChapterTimer(3500, () => {
     hogvaults.active = false;
     updateRevisionBadge();
-    setLiveComment(
-      "Backup Disconnected",
-      "Backup saved — hogvaults disconnects until the next automatic sync cycle.",
-    );
   });
 
-  // 5. Repeat infinitely while on Step 8
   scheduleChapterTimer(5600, () => {
     runBackupCycle();
   });
@@ -503,11 +448,6 @@ function joinAppToMesh(appId: Exclude<AppId, "ec-mos-jp-gift-app">, seedPeer: Id
   app.active = true;
   setAppMachinesStatus(app, "booting", true);
   updateRevisionBadge();
-
-  setLiveComment(
-    `Joining · ${app.name}`,
-    `${app.name} started with empty machines and is waiting for the locked vault from peers.`,
-  );
 
   const versionColorHex = vaultVersionToNumber(state.vaultVersion);
   scheduleChapterTimer(650, () => {
@@ -524,11 +464,6 @@ function joinAppToMesh(appId: Exclude<AppId, "ec-mos-jp-gift-app">, seedPeer: Id
         for (const machine of app.machines) {
           triggerMachinePulse(diorama, machine.id, versionColorHex);
         }
-
-        setLiveComment(
-          `Synced · ${app.name}`,
-          `${app.name} received the locked vault — hover any app to see which secret paths it can read.`,
-        );
       },
     });
   });
@@ -536,18 +471,11 @@ function joinAppToMesh(appId: Exclude<AppId, "ec-mos-jp-gift-app">, seedPeer: Id
 
 function toggleAdminLaptop(): void {
   state.adminActive = !state.adminActive;
-  if (state.adminActive) {
-    setLiveComment(
-      "Admin Laptop Open",
-      "The admin laptop is connected and ready to make changes.",
-    );
-  } else {
+  if (!state.adminActive) {
     spawnPeerHeartbeat();
-    setLiveComment(
-      "Admin Laptop Closed",
-      "The laptop is offline, yet all 4 apps keep running and syncing directly with each other.",
-    );
   }
+
+  renderChapterCaption();
 }
 
 function getChapterActionLabel(action: ChapterAction | null): string | null {
@@ -568,37 +496,10 @@ function getChapterActionLabel(action: ChapterAction | null): string | null {
 
 function renderChapterCaption(): void {
   const chapter = CHAPTERS[state.chapterIndex];
-  renderFocusCaption(
+  renderStoryHistory(
     focusCaption,
-    {
-      tag: chapter.tag,
-      comment: chapter.comment,
-      actionLabel: getChapterActionLabel(chapter.action),
-      tone: "default",
-    },
-    () => {
-      if (chapter.action) {
-        handleChapterAction(chapter.action);
-      }
-    },
-  );
-}
-
-function setLiveComment(tag: string, comment: string, isAlert = false): void {
-  const chapter = CHAPTERS[state.chapterIndex];
-  let tone: "live" | "alert" = "live";
-  if (isAlert) {
-    tone = "alert";
-  }
-
-  renderFocusCaption(
-    focusCaption,
-    {
-      tag,
-      comment,
-      actionLabel: getChapterActionLabel(chapter.action),
-      tone,
-    },
+    state.chapterIndex,
+    getChapterActionLabel(chapter.action),
     () => {
       if (chapter.action) {
         handleChapterAction(chapter.action);
@@ -646,7 +547,6 @@ function handleHover(pick: PickResult | null, clientX: number, clientY: number):
 }
 
 function triggerSecretRotation(targetAppId: Exclude<AppId, "hogvaults">): void {
-  const visitId = chapterVisitId;
   const targetApp = findAppById(targetAppId);
   if (!targetApp.active) {
     return;
@@ -673,11 +573,6 @@ function triggerSecretRotation(targetAppId: Exclude<AppId, "hogvaults">): void {
     adminGlowTimer = null;
   }, 650);
 
-  setLiveComment(
-    `Updated · Vault v${nextVersion}`,
-    `The admin laptop locked a new secret for ${targetApp.name} (v${nextVersion}) and sent it into the network.`,
-  );
-
   const delivered = new Set<AppId>();
 
   const deliverToApp = (appId: AppId, fromPeer: IdentityId) => {
@@ -692,7 +587,7 @@ function triggerSecretRotation(targetAppId: Exclude<AppId, "hogvaults">): void {
       colorHex: versionColorHex,
       speed: 0.9,
       onArrive: () => {
-        applyRevisionToApp(appId, targetAppId, nextVersion, versionColorHex, visitId);
+        applyRevisionToApp(appId, targetAppId, nextVersion, versionColorHex);
 
         for (const neighbor of GOSSIP_NEIGHBORS[appId]) {
           deliverToApp(neighbor, appId);
@@ -709,7 +604,6 @@ function applyRevisionToApp(
   changedAppId: Exclude<AppId, "hogvaults">,
   version: number,
   colorHex: number,
-  visitId: number,
 ): void {
   const app = findAppById(appId);
 
@@ -724,8 +618,6 @@ function applyRevisionToApp(
   }
 
   window.setTimeout(() => {
-    const activeCount = app.machines.filter((machine) => machine.active).length;
-
     for (const machine of app.machines) {
       if (!machine.active || machine.vaultVersion !== version || machine.status === "offline") {
         continue;
@@ -739,13 +631,6 @@ function applyRevisionToApp(
         machine.status = "unchanged";
         triggerMachinePulse(diorama, machine.id, colorHex);
       }
-    }
-
-    if (app.id === changedAppId && chapterVisitId === visitId) {
-      setLiveComment(
-        `Restarting · ${app.name}`,
-        `Only ${app.name} (${activeCount} machines) restarts with the new secret while every other app stays online.`,
-      );
     }
   }, 800);
 
@@ -802,7 +687,12 @@ function updateRevisionBadge(): void {
     appWord = "App";
   }
 
-  revisionBadge.textContent = `Vault v${state.vaultVersion} · ${onlineApps} Online ${appWord} · ${onlineMachines} Machines`;
+  let machineWord = "Machines";
+  if (onlineMachines === 1) {
+    machineWord = "Machine";
+  }
+
+  revisionBadge.textContent = `Vault v${state.vaultVersion} · ${onlineApps} Online ${appWord} · ${onlineMachines} ${machineWord}`;
 }
 
 function pauseAutoplayIfActive(): void {

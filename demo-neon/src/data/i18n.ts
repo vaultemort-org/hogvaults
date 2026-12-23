@@ -38,6 +38,12 @@ type LocaleStrings = {
   actionReplayDeploy: string;
   actionReplayOutage: string;
   actionReplayAlert: string;
+  actionPlaygroundChange: string;
+  actionPlaygroundAddApp: string;
+  actionAllAppsAdded: string;
+  menuRedeploy: string;
+  menuKillAlert: string;
+  menuRemoveApp: string;
   slackTitle: string;
   slackBody: string;
   chapters: ChapterCopy[];
@@ -90,6 +96,12 @@ const TRANSLATIONS: Record<Locale, LocaleStrings> = {
     actionReplayDeploy: "Replay Deploy",
     actionReplayOutage: "Replay Outage",
     actionReplayAlert: "Replay Machine Failure",
+    actionPlaygroundChange: "Change via Laptop",
+    actionPlaygroundAddApp: "Add Random App",
+    actionAllAppsAdded: "All Apps Active",
+    menuRedeploy: "Redeploy",
+    menuKillAlert: "Kill Machine (Alert)",
+    menuRemoveApp: "Remove App",
     slackTitle: "Machine failure detected",
     slackBody: "The machine was reported unreachable.",
     chapters: [
@@ -129,6 +141,10 @@ const TRANSLATIONS: Record<Locale, LocaleStrings> = {
         shortTitle: "Alerts",
         comment: "When a machine dies, peers check it and alert Slack — no monitoring server needed.",
       },
+      {
+        shortTitle: "Playground",
+        comment: "Click any app to redeploy, trigger a failure alert, or remove it — or use the buttons.",
+      },
     ],
   },
   ja: {
@@ -163,6 +179,12 @@ const TRANSLATIONS: Record<Locale, LocaleStrings> = {
     actionReplayDeploy: "デプロイを再生",
     actionReplayOutage: "障害を再生",
     actionReplayAlert: "マシン障害を再生",
+    actionPlaygroundChange: "管理用PCで更新",
+    actionPlaygroundAddApp: "アプリを追加",
+    actionAllAppsAdded: "全アプリ稼働中",
+    menuRedeploy: "再デプロイ",
+    menuKillAlert: "マシン停止（アラート）",
+    menuRemoveApp: "アプリを削除",
     slackTitle: "マシン障害を検知",
     slackBody: "マシンへの到達不能が報告されました。",
     chapters: [
@@ -201,6 +223,10 @@ const TRANSLATIONS: Record<Locale, LocaleStrings> = {
       {
         shortTitle: "アラート",
         comment: "マシンが停止すると周囲のピアが確認して Slack に通知するため、専用の監視サーバーは不要です。",
+      },
+      {
+        shortTitle: "自由操作",
+        comment: "アプリをクリックして再デプロイ・障害通知・削除、またはボタンから更新やアプリ追加を試せます。",
       },
     ],
   },

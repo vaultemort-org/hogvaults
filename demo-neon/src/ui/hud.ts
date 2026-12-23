@@ -12,19 +12,43 @@ import type { DioramaScene } from "../scene/diorama";
 import { vaultVersionToHex } from "../scene/materials";
 import type { StageHandle } from "../scene/stage";
 
+export type CaptionButton = {
+  label: string;
+  disabled?: boolean;
+  secondary?: boolean;
+};
+
 export function renderCurrentCaption(
   container: HTMLElement,
   activeIndex: number,
   locale: Locale,
-  actionLabel: string | null,
-  onAction: () => void,
+  buttons: CaptionButton[],
+  onAction: (actionIndex: number) => void,
 ): void {
   const chapter = CHAPTERS[activeIndex];
   const copy = t(locale).chapters[activeIndex];
 
-  let buttonHtml = "";
-  if (actionLabel !== null) {
-    buttonHtml = `<button class="action-btn" type="button" data-focus-action>${escapeHtml(actionLabel)}</button>`;
+  let buttonsHtml = "";
+  if (buttons.length > 0) {
+    const items: string[] = [];
+    for (let index = 0; index < buttons.length; index += 1) {
+      const button = buttons[index];
+      let extraClass = "";
+      if (button.secondary) {
+        extraClass = " is-secondary";
+      }
+
+      let disabledAttr = "";
+      if (button.disabled) {
+        disabledAttr = " disabled";
+      }
+
+      items.push(
+        `<button class="action-btn${extraClass}" type="button" data-focus-action="${index}"${disabledAttr}>${escapeHtml(button.label)}</button>`,
+      );
+    }
+
+    buttonsHtml = `<div class="focus-actions">${items.join("")}</div>`;
   }
 
   container.innerHTML = `
@@ -32,13 +56,66 @@ export function renderCurrentCaption(
       <span class="story-num">${escapeHtml(chapter.tag)}</span>
       <span>${escapeHtml(copy.comment)}</span>
     </div>
-    ${buttonHtml}
+    ${buttonsHtml}
   `;
 
-  const actionButton = container.querySelector<HTMLButtonElement>("[data-focus-action]");
-  if (actionButton) {
-    actionButton.addEventListener("click", onAction);
+  container.querySelectorAll<HTMLButtonElement>("[data-focus-action]").forEach((button) => {
+    button.addEventListener("click", () => {
+      onAction(Number(button.dataset.focusAction));
+    });
+  });
+}
+
+export type AppMenuAction = "redeploy" | "kill-alert" | "remove";
+
+export function renderAppMenu(
+  menu: HTMLElement,
+  appId: AppId | null,
+  locale: Locale,
+  clientX: number,
+  clientY: number,
+  onSelect: (action: AppMenuAction) => void,
+): void {
+  if (appId === null) {
+    menu.classList.add("is-hidden");
+    return;
   }
+
+  const strings = t(locale);
+  menu.innerHTML = `
+    <div class="app-menu-title">${escapeHtml(appId)}</div>
+    <button class="app-menu-item" type="button" data-menu-action="redeploy">${escapeHtml(strings.menuRedeploy)}</button>
+    <button class="app-menu-item" type="button" data-menu-action="kill-alert">${escapeHtml(strings.menuKillAlert)}</button>
+    <button class="app-menu-item is-danger" type="button" data-menu-action="remove">${escapeHtml(strings.menuRemoveApp)}</button>
+  `;
+
+  menu.classList.remove("is-hidden");
+
+  const menuWidth = 220;
+  const menuHeight = 155;
+  let left = clientX + 10;
+  let top = clientY + 10;
+
+  if (left + menuWidth > window.innerWidth - 16) {
+    left = clientX - menuWidth - 10;
+  }
+
+  if (top + menuHeight > window.innerHeight - 16) {
+    top = window.innerHeight - menuHeight - 16;
+  }
+
+  if (top < 74) {
+    top = 74;
+  }
+
+  menu.style.left = `${left}px`;
+  menu.style.top = `${top}px`;
+
+  menu.querySelectorAll<HTMLButtonElement>("[data-menu-action]").forEach((button) => {
+    button.addEventListener("click", () => {
+      onSelect(button.dataset.menuAction as AppMenuAction);
+    });
+  });
 }
 
 export function renderSlackAlert(

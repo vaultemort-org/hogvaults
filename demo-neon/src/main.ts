@@ -16,21 +16,24 @@ import { createPacketSystem, spawnPacket, updatePackets } from "./scene/packets"
 import { createStage, type PickResult } from "./scene/stage";
 import {
   createNodeLabels,
+  renderAppMenu,
   renderCurrentCaption,
   renderHoverCard,
   renderSlackAlert,
   renderStepper,
   updateNodeLabels,
+  type AppMenuAction,
+  type CaptionButton,
 } from "./ui/hud";
 
 const INITIAL_VAULT_VERSION = 42;
 
 const GOSSIP_NEIGHBORS: Record<AppId, AppId[]> = {
-  hogvaults: ["ec-mos-jp-gift-app", "angelux-app", "prosusshop-jp-app"],
-  "ec-mos-jp-gift-app": ["rnr-uriwake", "angelux-app", "hogvaults"],
-  "rnr-uriwake": ["prosusshop-jp-app", "angelux-app"],
-  "prosusshop-jp-app": ["angelux-app", "rnr-uriwake"],
-  "angelux-app": ["prosusshop-jp-app", "rnr-uriwake"],
+  hogvaults: ["ec-mos-jp-gift-app", "rnr-uriwake", "prosusshop-jp-app", "angelux-app"],
+  "ec-mos-jp-gift-app": ["rnr-uriwake", "prosusshop-jp-app", "angelux-app", "hogvaults"],
+  "rnr-uriwake": ["prosusshop-jp-app", "angelux-app", "ec-mos-jp-gift-app", "hogvaults"],
+  "prosusshop-jp-app": ["angelux-app", "rnr-uriwake", "ec-mos-jp-gift-app", "hogvaults"],
+  "angelux-app": ["prosusshop-jp-app", "rnr-uriwake", "ec-mos-jp-gift-app", "hogvaults"],
 };
 
 type PresentationState = {
@@ -41,13 +44,17 @@ type PresentationState = {
   secrets: VaultSecret[];
   adminActive: boolean;
   hoveredIdentity: IdentityId | null;
+  menuAppId: AppId | null;
+  menuX: number;
+  menuY: number;
   alertMachineId: string | null;
-  alertReporter: string;
+  alertAppName: string;
 };
 
 const stageContainer = mustGetElement("stage-container");
 const labelsLayer = mustGetElement("labels-layer");
 const hoverCard = mustGetElement("hover-card");
+const appMenu = mustGetElement("app-menu");
 const slackToast = mustGetElement("slack-toast");
 const focusCaption = mustGetElement("focus-caption");
 const stepperPills = mustGetElement("stepper-pills");
@@ -64,8 +71,11 @@ const state: PresentationState = {
   secrets: createInitialSecrets(),
   adminActive: false,
   hoveredIdentity: null,
+  menuAppId: null,
+  menuX: 0,
+  menuY: 0,
   alertMachineId: null,
-  alertReporter: "",
+  alertAppName: "",
 };
 
 const stage = createStage(stageContainer);
@@ -81,7 +91,7 @@ let chapterTimers: number[] = [];
 let adminGlowTimer: number | null = null;
 let peerHeartbeatTimer = 0;
 
-stage.attachHover(diorama.pickables, handleHover);
+stage.attachPointer(diorama.pickables, handleHover, handleClick);
 
 btnPrev.addEventListener("click", () => {
   goToChapter((state.chapterIndex - 1 + CHAPTERS.length) % CHAPTERS.length);
@@ -107,6 +117,8 @@ window.addEventListener("keydown", (event) => {
     goToChapter((state.chapterIndex + 1) % CHAPTERS.length);
   } else if (event.key === "ArrowLeft") {
     goToChapter((state.chapterIndex - 1 + CHAPTERS.length) % CHAPTERS.length);
+  } else if (event.key === "Escape") {
+    closeAppMenu();
   }
 });
 
@@ -165,11 +177,13 @@ function applyLocaleToUi(): void {
   btnLang.textContent = strings.langSwitch;
 
   renderChapterCaption();
-  renderStepper(stepperPills, state.chapterIndex, state.locale, (nextIndex) => {
-    goToChapter(nextIndex);
-  });
+  renderStepper(stepperPills, state.chapterIndex, state.locale, goToChapter);
   updateRevisionBadge();
-  renderSlackAlert(slackToast, state.alertMachineId, state.alertReporter, state.locale);
+  renderSlackAlert(slackToast, state.alertMachineId, state.alertAppName, state.locale);
+
+  if (state.menuAppId !== null) {
+    renderAppMenu(appMenu, state.menuAppId, state.locale, state.menuX, state.menuY, handleAppMenuAction);
+  }
 }
 
 function clearChapterTimers(): void {
@@ -200,16 +214,15 @@ function goToChapter(index: number): void {
   stage.setCameraGoal(chapter.cameraPosition, chapter.cameraTarget);
   state.hoveredIdentity = null;
   state.alertMachineId = null;
-  state.alertReporter = "";
+  state.alertAppName = "";
+  closeAppMenu();
   renderHoverCard(hoverCard, null, state.secrets, state.locale, 0, 0);
   renderSlackAlert(slackToast, null, "", state.locale);
 
   applyChapterTopology(index);
 
   renderChapterCaption();
-  renderStepper(stepperPills, index, state.locale, (nextIndex) => {
-    goToChapter(nextIndex);
-  });
+  renderStepper(stepperPills, index, state.locale, goToChapter);
   updateRevisionBadge();
 }
 
@@ -322,7 +335,7 @@ function applyChapterTopology(index: number): void {
     angelux.active = true;
 
     scheduleChapterTimer(650, () => {
-      runDeploymentDemo();
+      runDeploymentDemo("ec-mos-jp-gift-app");
     });
     return;
   }
@@ -357,78 +370,78 @@ function applyChapterTopology(index: number): void {
     return;
   }
 
-  state.adminActive = false;
+  if (index === 8) {
+    state.adminActive = false;
+    hogvaults.active = false;
+    mos.active = true;
+    mosThird.active = true;
+    rnr.active = true;
+    prosus.active = true;
+    angelux.active = true;
+
+    scheduleChapterTimer(600, () => {
+      runMachineAlertDemo("rnr-uriwake");
+    });
+    return;
+  }
+
+  // Step 10: Interactive Playground starts with 3 apps online so you can add more, click any app, or change via laptop
+  state.adminActive = true;
   hogvaults.active = false;
   mos.active = true;
   mosThird.active = true;
   rnr.active = true;
   prosus.active = true;
-  angelux.active = true;
-
-  scheduleChapterTimer(600, () => {
-    runMachineAlertDemo();
-  });
+  angelux.active = false;
 }
 
-function runMachineAlertDemo(): void {
+function runMachineAlertDemo(targetAppId: AppId): void {
   const visitId = chapterVisitId;
-  clearChapterTimers();
   state.alertMachineId = null;
-  state.alertReporter = "";
+  state.alertAppName = "";
   renderSlackAlert(slackToast, null, "", state.locale);
 
-  const rnr = findAppById("rnr-uriwake");
-  const failingMachine = rnr.machines.find((machine) => machine.id === "rnr-nrt-b")!;
-  setAppMachinesStatus(rnr, "running", true);
+  const targetApp = findAppById(targetAppId);
+  const failingMachine = targetApp.machines[targetApp.machines.length - 1];
+  setAppMachinesStatus(targetApp, "running", true);
   updateRevisionBadge();
 
-  // 1. Machine goes offline
-  scheduleChapterTimer(400, () => {
+  scheduleChapterTimer(350, () => {
     failingMachine.status = "offline";
     triggerMachinePulse(diorama, failingMachine.id, 0xdc2626);
     updateRevisionBadge();
   });
 
-  // 2. Neighboring peers send probe orbs to check on the offline machine
-  scheduleChapterTimer(1050, () => {
-    spawnPacket(packets, diorama, "ec-mos-jp-gift-app", "rnr-uriwake", {
-      colorHex: 0xd97706,
-      speed: 0.9,
-      onArrive: () => {
-        if (chapterVisitId !== visitId) {
-          return;
-        }
+  scheduleChapterTimer(1000, () => {
+    const reporters = findOnlinePeersExcluding(targetAppId).slice(0, 2);
+    if (reporters.length === 0) {
+      return;
+    }
 
-        triggerMachinePulse(diorama, failingMachine.id, 0xdc2626);
-        const mos = findAppById("ec-mos-jp-gift-app");
-        for (const machine of mos.machines) {
-          if (machine.active) {
-            triggerMachinePulse(diorama, machine.id, 0xd97706);
+    reporters.forEach((peerId, idx) => {
+      spawnPacket(packets, diorama, peerId, targetAppId, {
+        colorHex: 0xd97706,
+        speed: 0.9 - idx * 0.05,
+        onArrive: () => {
+          if (chapterVisitId !== visitId) {
+            return;
           }
-        }
 
-        // 3. No response confirmed -> peer sends Slack alert directly
-        state.alertMachineId = failingMachine.id;
-        state.alertReporter = "rnr-uriwake";
-        renderSlackAlert(slackToast, state.alertMachineId, state.alertReporter, state.locale);
-      },
-    });
-
-    spawnPacket(packets, diorama, "prosusshop-jp-app", "rnr-uriwake", {
-      colorHex: 0xd97706,
-      speed: 0.85,
-      onArrive: () => {
-        if (chapterVisitId !== visitId) {
-          return;
-        }
-
-        const prosus = findAppById("prosusshop-jp-app");
-        for (const machine of prosus.machines) {
-          if (machine.active) {
-            triggerMachinePulse(diorama, machine.id, 0xd97706);
+          triggerMachinePulse(diorama, failingMachine.id, 0xdc2626);
+          const peerApp = findAppById(peerId);
+          for (const machine of peerApp.machines) {
+            if (machine.active) {
+              triggerMachinePulse(diorama, machine.id, 0xd97706);
+            }
           }
-        }
-      },
+
+          if (idx === 0) {
+            state.alertMachineId = failingMachine.id;
+            state.alertAppName = targetAppId;
+            renderSlackAlert(slackToast, state.alertMachineId, state.alertAppName, state.locale);
+          }
+        },
+      });
     });
   });
 }
@@ -445,27 +458,29 @@ function addMosThirdMachine(): void {
   triggerMachinePulse(diorama, mosThird.id, vaultVersionToNumber(state.vaultVersion));
 }
 
-function runDeploymentDemo(): void {
-  clearChapterTimers();
-  const mos = findAppById("ec-mos-jp-gift-app");
+function runDeploymentDemo(targetAppId: AppId): void {
+  const targetApp = findAppById(targetAppId);
 
-  setAppMachinesStatus(mos, "offline", false);
+  setAppMachinesStatus(targetApp, "offline", false);
   updateRevisionBadge();
 
-  scheduleChapterTimer(900, () => {
-    setAppMachinesStatus(mos, "booting", true);
+  scheduleChapterTimer(850, () => {
+    setAppMachinesStatus(targetApp, "booting", true);
     updateRevisionBadge();
   });
 
-  scheduleChapterTimer(1850, () => {
+  scheduleChapterTimer(1750, () => {
+    const peers = findOnlinePeersExcluding(targetAppId);
+    const seedPeer: IdentityId = peers[0] ?? "admin-browser";
     const versionColorHex = vaultVersionToNumber(state.vaultVersion);
-    spawnPacket(packets, diorama, "rnr-uriwake", "ec-mos-jp-gift-app", {
+
+    spawnPacket(packets, diorama, seedPeer, targetAppId, {
       colorHex: versionColorHex,
       speed: 0.9,
       onArrive: () => {
-        setAppMachinesStatus(mos, "running", true);
+        setAppMachinesStatus(targetApp, "running", true);
         updateRevisionBadge();
-        for (const machine of mos.machines) {
+        for (const machine of targetApp.machines) {
           triggerMachinePulse(diorama, machine.id, versionColorHex);
         }
       },
@@ -534,12 +549,13 @@ function runBackupCycle(): void {
   });
 }
 
-function joinAppToMesh(appId: Exclude<AppId, "ec-mos-jp-gift-app">, seedPeer: IdentityId): void {
+function joinAppToMesh(appId: AppId, seedPeer: IdentityId): void {
   const visitId = chapterVisitId;
   const app = findAppById(appId);
   app.active = true;
   setAppMachinesStatus(app, "booting", true);
   updateRevisionBadge();
+  renderChapterCaption();
 
   const versionColorHex = vaultVersionToNumber(state.vaultVersion);
   scheduleChapterTimer(650, () => {
@@ -561,6 +577,30 @@ function joinAppToMesh(appId: Exclude<AppId, "ec-mos-jp-gift-app">, seedPeer: Id
   });
 }
 
+function addRandomInactiveApp(): void {
+  const inactiveApps = state.apps.filter((app) => !app.active);
+  if (inactiveApps.length === 0) {
+    return;
+  }
+
+  const chosen = inactiveApps[Math.floor(Math.random() * inactiveApps.length)];
+  const peers = findOnlinePeersExcluding(chosen.id);
+  const seedPeer: IdentityId = peers[0] ?? "admin-browser";
+  joinAppToMesh(chosen.id, seedPeer);
+}
+
+function changeRandomAppViaLaptop(): void {
+  const candidates = state.apps.filter(
+    (app) => app.active && app.id !== "hogvaults" && app.machines.some((m) => m.status !== "offline"),
+  );
+  if (candidates.length === 0) {
+    return;
+  }
+
+  const chosen = candidates[Math.floor(Math.random() * candidates.length)];
+  triggerSecretRotation(chosen.id as Exclude<AppId, "hogvaults">);
+}
+
 function toggleAdminLaptop(): void {
   state.adminActive = !state.adminActive;
   if (!state.adminActive) {
@@ -570,49 +610,52 @@ function toggleAdminLaptop(): void {
   renderChapterCaption();
 }
 
-function getChapterActionLabel(action: ChapterAction | null): string | null {
-  if (action === null) {
-    return null;
-  }
-
+function buildCaptionButtons(actions: ChapterAction[]): CaptionButton[] {
   const strings = t(state.locale);
+  const buttons: CaptionButton[] = [];
 
-  if (action.id === "rotate-target") {
-    return strings.actionUpdateRnr;
-  }
+  for (let index = 0; index < actions.length; index += 1) {
+    const action = actions[index];
 
-  if (action.id === "toggle-laptop") {
-    if (state.adminActive) {
-      return strings.actionCloseLaptop;
+    if (action.id === "rotate-target") {
+      buttons.push({ label: strings.actionUpdateRnr });
+    } else if (action.id === "toggle-laptop") {
+      if (state.adminActive) {
+        buttons.push({ label: strings.actionCloseLaptop });
+      } else {
+        buttons.push({ label: strings.actionOpenLaptop });
+      }
+    } else if (action.id === "replay-deploy") {
+      buttons.push({ label: strings.actionReplayDeploy });
+    } else if (action.id === "replay-outage") {
+      buttons.push({ label: strings.actionReplayOutage });
+    } else if (action.id === "replay-alert") {
+      buttons.push({ label: strings.actionReplayAlert });
+    } else if (action.id === "playground-change") {
+      buttons.push({ label: strings.actionPlaygroundChange });
+    } else if (action.id === "playground-add-app") {
+      const hasInactive = state.apps.some((app) => !app.active);
+      if (hasInactive) {
+        buttons.push({ label: strings.actionPlaygroundAddApp, secondary: true });
+      } else {
+        buttons.push({ label: strings.actionAllAppsAdded, secondary: true, disabled: true });
+      }
     }
-
-    return strings.actionOpenLaptop;
   }
 
-  if (action.id === "replay-deploy") {
-    return strings.actionReplayDeploy;
-  }
-
-  if (action.id === "replay-outage") {
-    return strings.actionReplayOutage;
-  }
-
-  return strings.actionReplayAlert;
+  return buttons;
 }
 
 function renderChapterCaption(): void {
   const chapter = CHAPTERS[state.chapterIndex];
-  renderCurrentCaption(
-    focusCaption,
-    state.chapterIndex,
-    state.locale,
-    getChapterActionLabel(chapter.action),
-    () => {
-      if (chapter.action) {
-        handleChapterAction(chapter.action);
-      }
-    },
-  );
+  const buttons = buildCaptionButtons(chapter.actions);
+
+  renderCurrentCaption(focusCaption, state.chapterIndex, state.locale, buttons, (actionIndex) => {
+    const action = chapter.actions[actionIndex];
+    if (action) {
+      handleChapterAction(action);
+    }
+  });
 }
 
 function handleChapterAction(action: ChapterAction): void {
@@ -627,7 +670,7 @@ function handleChapterAction(action: ChapterAction): void {
   }
 
   if (action.id === "replay-deploy") {
-    runDeploymentDemo();
+    runDeploymentDemo("ec-mos-jp-gift-app");
     return;
   }
 
@@ -637,11 +680,26 @@ function handleChapterAction(action: ChapterAction): void {
   }
 
   if (action.id === "replay-alert") {
-    runMachineAlertDemo();
+    runMachineAlertDemo("rnr-uriwake");
+    return;
+  }
+
+  if (action.id === "playground-change") {
+    changeRandomAppViaLaptop();
+    return;
+  }
+
+  if (action.id === "playground-add-app") {
+    addRandomInactiveApp();
   }
 }
 
 function handleHover(pick: PickResult | null, clientX: number, clientY: number): void {
+  if (state.menuAppId !== null) {
+    renderHoverCard(hoverCard, null, state.secrets, state.locale, 0, 0);
+    return;
+  }
+
   let nextIdentity: IdentityId | null = null;
   if (pick) {
     if (pick.kind === "machine" || pick.kind === "app") {
@@ -656,6 +714,58 @@ function handleHover(pick: PickResult | null, clientX: number, clientY: number):
 
   state.hoveredIdentity = nextIdentity;
   renderHoverCard(hoverCard, nextIdentity, state.secrets, state.locale, clientX, clientY);
+}
+
+function handleClick(pick: PickResult | null, clientX: number, clientY: number): void {
+  if (state.chapterIndex !== 9) {
+    return;
+  }
+
+  if (!pick || pick.kind === "special") {
+    closeAppMenu();
+    return;
+  }
+
+  const app = findAppById(pick.appId);
+  if (!app.active) {
+    closeAppMenu();
+    return;
+  }
+
+  state.menuAppId = pick.appId;
+  state.menuX = clientX;
+  state.menuY = clientY;
+  state.hoveredIdentity = null;
+  renderHoverCard(hoverCard, null, state.secrets, state.locale, 0, 0);
+  renderAppMenu(appMenu, pick.appId, state.locale, clientX, clientY, handleAppMenuAction);
+}
+
+function handleAppMenuAction(action: AppMenuAction): void {
+  const targetAppId = state.menuAppId;
+  closeAppMenu();
+  if (targetAppId === null) {
+    return;
+  }
+
+  if (action === "redeploy") {
+    runDeploymentDemo(targetAppId);
+    return;
+  }
+
+  if (action === "kill-alert") {
+    runMachineAlertDemo(targetAppId);
+    return;
+  }
+
+  const app = findAppById(targetAppId);
+  app.active = false;
+  updateRevisionBadge();
+  renderChapterCaption();
+}
+
+function closeAppMenu(): void {
+  state.menuAppId = null;
+  renderAppMenu(appMenu, null, state.locale, 0, 0, handleAppMenuAction);
 }
 
 function triggerSecretRotation(targetAppId: Exclude<AppId, "hogvaults">): void {
@@ -708,7 +818,9 @@ function triggerSecretRotation(targetAppId: Exclude<AppId, "hogvaults">): void {
     });
   };
 
-  deliverToApp("ec-mos-jp-gift-app", "admin-browser");
+  const onlinePeers = findOnlinePeersExcluding(null);
+  const firstTarget = onlinePeers[0] ?? targetAppId;
+  deliverToApp(firstTarget, "admin-browser");
 }
 
 function applyRevisionToApp(
@@ -757,20 +869,7 @@ function applyRevisionToApp(
 }
 
 function spawnPeerHeartbeat(): void {
-  const onlineApps: AppId[] = [];
-  for (const app of state.apps) {
-    if (!app.active) {
-      continue;
-    }
-
-    const hasRunningMachine = app.machines.some(
-      (machine) => machine.active && machine.status !== "offline" && machine.status !== "booting",
-    );
-    if (hasRunningMachine) {
-      onlineApps.push(app.id);
-    }
-  }
-
+  const onlineApps = findOnlinePeersExcluding(null);
   if (onlineApps.length < 2) {
     return;
   }
@@ -781,13 +880,28 @@ function spawnPeerHeartbeat(): void {
     toIndex += 1;
   }
 
-  const from = onlineApps[fromIndex];
-  const to = onlineApps[toIndex];
-
-  spawnPacket(packets, diorama, from, to, {
+  spawnPacket(packets, diorama, onlineApps[fromIndex], onlineApps[toIndex], {
     colorHex: vaultVersionToNumber(state.vaultVersion),
     speed: 0.72,
   });
+}
+
+function findOnlinePeersExcluding(excluded: AppId | null): AppId[] {
+  const result: AppId[] = [];
+  for (const app of state.apps) {
+    if (!app.active || app.id === excluded) {
+      continue;
+    }
+
+    const hasOnline = app.machines.some(
+      (machine) => machine.active && machine.status !== "offline" && machine.status !== "booting",
+    );
+    if (hasOnline) {
+      result.push(app.id);
+    }
+  }
+
+  return result;
 }
 
 function updateRevisionBadge(): void {

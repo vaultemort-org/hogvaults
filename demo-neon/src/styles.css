@@ -446,6 +446,13 @@ body,
   }
 }
 
+.focus-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
 .action-btn {
   flex-shrink: 0;
   padding: 9px 14px;
@@ -461,8 +468,76 @@ body,
   transition: opacity 140ms ease;
 }
 
-.action-btn:hover {
+.action-btn:hover:not(:disabled) {
   opacity: 0.88;
+}
+
+.action-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.action-btn.is-secondary {
+  background: var(--surface-solid);
+  color: var(--ink);
+  border-color: var(--border-strong);
+}
+
+/* Playground floating app dropdown menu */
+.app-menu {
+  position: fixed;
+  z-index: 28;
+  min-width: 215px;
+  padding: 8px;
+  border-radius: 12px;
+  background: rgba(251, 250, 247, 0.98);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-md);
+  backdrop-filter: blur(14px);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.app-menu.is-hidden {
+  display: none;
+}
+
+.app-menu-title {
+  padding: 4px 8px 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-secondary);
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 2px;
+}
+
+.app-menu-item {
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 120ms ease;
+}
+
+.app-menu-item:hover {
+  background: var(--surface-muted);
+}
+
+.app-menu-item.is-danger {
+  color: var(--crimson);
+}
+
+.app-menu-item.is-danger:hover {
+  background: var(--crimson-soft);
 }
 
 /* Inspector & "Who Can Read?" X-ray panel */

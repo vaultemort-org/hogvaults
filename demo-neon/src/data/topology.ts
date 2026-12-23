@@ -376,15 +376,17 @@ export function createInitialSecrets(): VaultSecret[] {
 export const MESH_LINKS: MeshLink[] = [
   { from: "admin-browser", to: "hogvaults", kind: "wasm-p2p" },
   { from: "admin-browser", to: "ec-mos-jp-gift-app", kind: "wasm-p2p" },
-  // Decentralised peer-to-peer mesh across Fly.io apps (no single hub)
+  // Complete peer-to-peer mesh across all 5 Fly.io apps (including all diagonals)
   { from: "hogvaults", to: "ec-mos-jp-gift-app", kind: "p2p" },
+  { from: "hogvaults", to: "rnr-uriwake", kind: "p2p" },
+  { from: "hogvaults", to: "prosusshop-jp-app", kind: "p2p" },
   { from: "hogvaults", to: "angelux-app", kind: "p2p" },
   { from: "ec-mos-jp-gift-app", to: "rnr-uriwake", kind: "p2p" },
+  { from: "ec-mos-jp-gift-app", to: "prosusshop-jp-app", kind: "p2p" },
   { from: "ec-mos-jp-gift-app", to: "angelux-app", kind: "p2p" },
   { from: "rnr-uriwake", to: "prosusshop-jp-app", kind: "p2p" },
-  { from: "prosusshop-jp-app", to: "angelux-app", kind: "p2p" },
-  { from: "hogvaults", to: "prosusshop-jp-app", kind: "p2p" },
   { from: "rnr-uriwake", to: "angelux-app", kind: "p2p" },
+  { from: "prosusshop-jp-app", to: "angelux-app", kind: "p2p" },
 ];
 
 export function canIdentityReadSecret(

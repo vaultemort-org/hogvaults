@@ -16,9 +16,10 @@ export type StageHandle = {
   setCameraGoal: (position: [number, number, number], target: [number, number, number]) => void;
   updateCameraTransition: (dt: number) => void;
   projectToScreen: (worldPos: THREE.Vector3) => { x: number; y: number; visible: boolean };
-  attachHover: (
+  attachPointer: (
     pickables: THREE.Object3D[],
     onHover: (result: PickResult | null, clientX: number, clientY: number) => void,
+    onClick: (result: PickResult | null, clientX: number, clientY: number) => void,
   ) => void;
   resize: () => void;
 };
@@ -94,14 +95,23 @@ export function createStage(container: HTMLElement): StageHandle {
     return { x, y, visible };
   }
 
-  function attachHover(
+  function attachPointer(
     pickables: THREE.Object3D[],
     onHover: (result: PickResult | null, clientX: number, clientY: number) => void,
+    onClick: (result: PickResult | null, clientX: number, clientY: number) => void,
   ): void {
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
+    let downX = 0;
+    let downY = 0;
 
-    function extractPick(hits: THREE.Intersection[]): PickResult | null {
+    function pickAt(event: PointerEvent): PickResult | null {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(pickables, false);
+
       for (const hit of hits) {
         if (!isObjectVisibleInHierarchy(hit.object)) {
           continue;
@@ -124,14 +134,13 @@ export function createStage(container: HTMLElement): StageHandle {
       return null;
     }
 
-    renderer.domElement.addEventListener("pointermove", (event) => {
-      const rect = renderer.domElement.getBoundingClientRect();
-      pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-      pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
-      raycaster.setFromCamera(pointer, camera);
-      const hits = raycaster.intersectObjects(pickables, false);
-      const pick = extractPick(hits);
+    renderer.domElement.addEventListener("pointerdown", (event) => {
+      downX = event.clientX;
+      downY = event.clientY;
+    });
 
+    renderer.domElement.addEventListener("pointermove", (event) => {
+      const pick = pickAt(event);
       if (pick) {
         renderer.domElement.style.cursor = "pointer";
       } else {
@@ -139,6 +148,15 @@ export function createStage(container: HTMLElement): StageHandle {
       }
 
       onHover(pick, event.clientX, event.clientY);
+    });
+
+    renderer.domElement.addEventListener("pointerup", (event) => {
+      const moved = Math.hypot(event.clientX - downX, event.clientY - downY);
+      if (moved > 6) {
+        return;
+      }
+
+      onClick(pickAt(event), event.clientX, event.clientY);
     });
 
     renderer.domElement.addEventListener("pointerleave", () => {
@@ -162,7 +180,7 @@ export function createStage(container: HTMLElement): StageHandle {
     setCameraGoal,
     updateCameraTransition,
     projectToScreen,
-    attachHover,
+    attachPointer,
     resize,
   };
 }

@@ -8,8 +8,6 @@ type ChapterCopy = {
 };
 
 type LocaleStrings = {
-  hoverHint: string;
-  autoTour: string;
   langSwitch: string;
   adminLaptopName: string;
   adminLaptopMeta: string;
@@ -47,8 +45,6 @@ type LocaleStrings = {
 
 const TRANSLATIONS: Record<Locale, LocaleStrings> = {
   en: {
-    hoverHint: "Hover any app to see readable paths",
-    autoTour: "Auto Tour",
     langSwitch: "日本語",
     adminLaptopName: "Admin Laptop",
     adminLaptopMeta: "Hogvaults App · Locks locally",
@@ -136,8 +132,6 @@ const TRANSLATIONS: Record<Locale, LocaleStrings> = {
     ],
   },
   ja: {
-    hoverHint: "アプリにカーソルを合わせて閲覧可能なパスを確認",
-    autoTour: "自動再生",
     langSwitch: "EN",
     adminLaptopName: "管理用PC",
     adminLaptopMeta: "Hogvaults アプリ・端末内で暗号化",

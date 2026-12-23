@@ -43,7 +43,6 @@ type PresentationState = {
   hoveredIdentity: IdentityId | null;
   alertMachineId: string | null;
   alertReporter: string;
-  autoplay: boolean;
 };
 
 const stageContainer = mustGetElement("stage-container");
@@ -53,10 +52,7 @@ const slackToast = mustGetElement("slack-toast");
 const focusCaption = mustGetElement("focus-caption");
 const stepperPills = mustGetElement("stepper-pills");
 const revisionBadge = mustGetElement("vault-revision-badge");
-const hoverHint = mustGetElement("hover-hint");
-const autoplayLabel = mustGetElement("autoplay-label");
 const btnLang = mustGetElement("btn-lang") as HTMLButtonElement;
-const btnAutoplay = mustGetElement("btn-autoplay") as HTMLButtonElement;
 const btnPrev = mustGetElement("btn-prev") as HTMLButtonElement;
 const btnNext = mustGetElement("btn-next") as HTMLButtonElement;
 
@@ -70,7 +66,6 @@ const state: PresentationState = {
   hoveredIdentity: null,
   alertMachineId: null,
   alertReporter: "",
-  autoplay: false,
 };
 
 const stage = createStage(stageContainer);
@@ -83,19 +78,16 @@ const labelRegistry = createNodeLabels(labelsLayer, state.apps);
 
 let chapterVisitId = 0;
 let chapterTimers: number[] = [];
-let autoplayTimer: number | null = null;
 let adminGlowTimer: number | null = null;
 let peerHeartbeatTimer = 0;
 
 stage.attachHover(diorama.pickables, handleHover);
 
 btnPrev.addEventListener("click", () => {
-  pauseAutoplayIfActive();
   goToChapter((state.chapterIndex - 1 + CHAPTERS.length) % CHAPTERS.length);
 });
 
 btnNext.addEventListener("click", () => {
-  pauseAutoplayIfActive();
   goToChapter((state.chapterIndex + 1) % CHAPTERS.length);
 });
 
@@ -110,22 +102,10 @@ btnLang.addEventListener("click", () => {
   applyLocaleToUi();
 });
 
-btnAutoplay.addEventListener("click", () => {
-  state.autoplay = !state.autoplay;
-  syncTopbarButtons();
-  if (state.autoplay) {
-    scheduleAutoplayTick();
-  } else {
-    clearAutoplayTimer();
-  }
-});
-
 window.addEventListener("keydown", (event) => {
   if (event.key === "ArrowRight") {
-    pauseAutoplayIfActive();
     goToChapter((state.chapterIndex + 1) % CHAPTERS.length);
   } else if (event.key === "ArrowLeft") {
-    pauseAutoplayIfActive();
     goToChapter((state.chapterIndex - 1 + CHAPTERS.length) % CHAPTERS.length);
   }
 });
@@ -146,7 +126,7 @@ function animate(now: number): void {
   const elapsed = now / 1000;
 
   peerHeartbeatTimer += dt;
-  if (peerHeartbeatTimer > 2.4 && state.chapterIndex === 4) {
+  if (peerHeartbeatTimer > 1.65) {
     peerHeartbeatTimer = 0;
     spawnPeerHeartbeat();
   }
@@ -182,13 +162,10 @@ requestAnimationFrame(animate);
 // support
 function applyLocaleToUi(): void {
   const strings = t(state.locale);
-  hoverHint.textContent = strings.hoverHint;
-  autoplayLabel.textContent = strings.autoTour;
   btnLang.textContent = strings.langSwitch;
 
   renderChapterCaption();
   renderStepper(stepperPills, state.chapterIndex, state.locale, (nextIndex) => {
-    pauseAutoplayIfActive();
     goToChapter(nextIndex);
   });
   updateRevisionBadge();
@@ -231,15 +208,9 @@ function goToChapter(index: number): void {
 
   renderChapterCaption();
   renderStepper(stepperPills, index, state.locale, (nextIndex) => {
-    pauseAutoplayIfActive();
     goToChapter(nextIndex);
   });
-  syncTopbarButtons();
   updateRevisionBadge();
-
-  if (state.autoplay) {
-    scheduleAutoplayTick();
-  }
 }
 
 function setAppMachinesStatus(app: FlyApp, status: MachineStatus, active = true): void {
@@ -786,23 +757,37 @@ function applyRevisionToApp(
 }
 
 function spawnPeerHeartbeat(): void {
-  const pairs: Array<[IdentityId, IdentityId]> = [
-    ["ec-mos-jp-gift-app", "rnr-uriwake"],
-    ["rnr-uriwake", "prosusshop-jp-app"],
-    ["prosusshop-jp-app", "angelux-app"],
-    ["angelux-app", "ec-mos-jp-gift-app"],
-  ];
+  const onlineApps: AppId[] = [];
+  for (const app of state.apps) {
+    if (!app.active) {
+      continue;
+    }
 
-  const [from, to] = pairs[Math.floor(Math.random() * pairs.length)];
+    const hasRunningMachine = app.machines.some(
+      (machine) => machine.active && machine.status !== "offline" && machine.status !== "booting",
+    );
+    if (hasRunningMachine) {
+      onlineApps.push(app.id);
+    }
+  }
+
+  if (onlineApps.length < 2) {
+    return;
+  }
+
+  const fromIndex = Math.floor(Math.random() * onlineApps.length);
+  let toIndex = Math.floor(Math.random() * (onlineApps.length - 1));
+  if (toIndex >= fromIndex) {
+    toIndex += 1;
+  }
+
+  const from = onlineApps[fromIndex];
+  const to = onlineApps[toIndex];
+
   spawnPacket(packets, diorama, from, to, {
     colorHex: vaultVersionToNumber(state.vaultVersion),
-    speed: 0.7,
+    speed: 0.72,
   });
-}
-
-function syncTopbarButtons(): void {
-  btnAutoplay.classList.toggle("is-active", state.autoplay);
-  btnAutoplay.setAttribute("aria-pressed", String(state.autoplay));
 }
 
 function updateRevisionBadge(): void {
@@ -828,32 +813,6 @@ function updateRevisionBadge(): void {
     onlineApps,
     onlineMachines,
   );
-}
-
-function pauseAutoplayIfActive(): void {
-  if (!state.autoplay) {
-    return;
-  }
-
-  state.autoplay = false;
-  clearAutoplayTimer();
-  syncTopbarButtons();
-}
-
-function scheduleAutoplayTick(): void {
-  clearAutoplayTimer();
-  autoplayTimer = window.setTimeout(() => {
-    if (state.autoplay) {
-      goToChapter((state.chapterIndex + 1) % CHAPTERS.length);
-    }
-  }, 9000);
-}
-
-function clearAutoplayTimer(): void {
-  if (autoplayTimer !== null) {
-    window.clearTimeout(autoplayTimer);
-    autoplayTimer = null;
-  }
 }
 
 function findAppById(appId: AppId): FlyApp {

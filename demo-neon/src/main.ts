@@ -15,9 +15,10 @@ import { createPacketSystem, spawnPacket, updatePackets } from "./scene/packets"
 import { createStage, type PickResult } from "./scene/stage";
 import {
   createNodeLabels,
+  renderCurrentCaption,
   renderHoverCard,
+  renderSlackAlert,
   renderStepper,
-  renderStoryHistory,
   updateNodeLabels,
 } from "./ui/hud";
 
@@ -44,6 +45,7 @@ type PresentationState = {
 const stageContainer = mustGetElement("stage-container");
 const labelsLayer = mustGetElement("labels-layer");
 const hoverCard = mustGetElement("hover-card");
+const slackToast = mustGetElement("slack-toast");
 const focusCaption = mustGetElement("focus-caption");
 const stepperPills = mustGetElement("stepper-pills");
 const revisionBadge = mustGetElement("vault-revision-badge");
@@ -183,6 +185,7 @@ function goToChapter(index: number): void {
   stage.setCameraGoal(chapter.cameraPosition, chapter.cameraTarget);
   state.hoveredIdentity = null;
   renderHoverCard(hoverCard, null, state.secrets, 0, 0);
+  renderSlackAlert(slackToast, null, "");
 
   applyChapterTopology(index);
 
@@ -328,6 +331,22 @@ function applyChapterTopology(index: number): void {
     return;
   }
 
+  if (index === 7) {
+    state.adminActive = false;
+    hogvaults.active = false;
+    mos.active = true;
+    mosThird.active = true;
+    rnr.active = true;
+    prosus.active = true;
+    angelux.active = true;
+
+    scheduleChapterTimer(500, () => {
+      runBackupCycle();
+    });
+    return;
+  }
+
+  // Chapter 9: Peer-to-peer Slack alert when a machine dies (no dedicated healthcheck server)
   state.adminActive = false;
   hogvaults.active = false;
   mos.active = true;
@@ -336,8 +355,36 @@ function applyChapterTopology(index: number): void {
   prosus.active = true;
   angelux.active = true;
 
-  scheduleChapterTimer(500, () => {
-    runBackupCycle();
+  scheduleChapterTimer(700, () => {
+    runMachineAlertDemo();
+  });
+}
+
+function runMachineAlertDemo(): void {
+  clearChapterTimers();
+  renderSlackAlert(slackToast, null, "");
+
+  const rnr = findAppById("rnr-uriwake");
+  const failingMachine = rnr.machines.find((machine) => machine.id === "rnr-nrt-b")!;
+  setAppMachinesStatus(rnr, "running", true);
+  updateRevisionBadge();
+
+  scheduleChapterTimer(450, () => {
+    failingMachine.status = "offline";
+    triggerMachinePulse(diorama, failingMachine.id, 0xdc2626);
+    updateRevisionBadge();
+  });
+
+  scheduleChapterTimer(1150, () => {
+    const mos = findAppById("ec-mos-jp-gift-app");
+    const prosus = findAppById("prosusshop-jp-app");
+    for (const machine of [...mos.machines, ...prosus.machines]) {
+      if (machine.active) {
+        triggerMachinePulse(diorama, machine.id, 0xd97706);
+      }
+    }
+
+    renderSlackAlert(slackToast, failingMachine.id, "ec-mos-jp-gift-app");
   });
 }
 
@@ -496,7 +543,7 @@ function getChapterActionLabel(action: ChapterAction | null): string | null {
 
 function renderChapterCaption(): void {
   const chapter = CHAPTERS[state.chapterIndex];
-  renderStoryHistory(
+  renderCurrentCaption(
     focusCaption,
     state.chapterIndex,
     getChapterActionLabel(chapter.action),
@@ -526,6 +573,11 @@ function handleChapterAction(action: ChapterAction): void {
 
   if (action.id === "replay-outage") {
     runStaggeredOutage();
+    return;
+  }
+
+  if (action.id === "replay-alert") {
+    runMachineAlertDemo();
   }
 }
 

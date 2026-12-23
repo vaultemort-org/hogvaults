@@ -12,27 +12,13 @@ import type { DioramaScene } from "../scene/diorama";
 import { vaultVersionToHex } from "../scene/materials";
 import type { StageHandle } from "../scene/stage";
 
-export function renderStoryHistory(
+export function renderCurrentCaption(
   container: HTMLElement,
   activeIndex: number,
   actionLabel: string | null,
   onAction: () => void,
 ): void {
-  const linesHtml: string[] = [];
-  for (let index = 0; index <= activeIndex; index += 1) {
-    const chapter = CHAPTERS[index];
-    let currentClass = "";
-    if (index === activeIndex) {
-      currentClass = " is-current";
-    }
-
-    linesHtml.push(`
-      <div class="story-line${currentClass}">
-        <span class="story-num">${escapeHtml(chapter.tag)}</span>
-        <span>${escapeHtml(chapter.comment)}</span>
-      </div>
-    `);
-  }
+  const chapter = CHAPTERS[activeIndex];
 
   let buttonHtml = "";
   if (actionLabel !== null) {
@@ -40,19 +26,41 @@ export function renderStoryHistory(
   }
 
   container.innerHTML = `
-    <div class="story-log" data-story-log>${linesHtml.join("")}</div>
+    <div class="story-line">
+      <span class="story-num">${escapeHtml(chapter.tag)}</span>
+      <span>${escapeHtml(chapter.comment)}</span>
+    </div>
     ${buttonHtml}
   `;
-
-  const log = container.querySelector<HTMLElement>("[data-story-log]");
-  if (log) {
-    log.scrollTop = log.scrollHeight;
-  }
 
   const actionButton = container.querySelector<HTMLButtonElement>("[data-focus-action]");
   if (actionButton) {
     actionButton.addEventListener("click", onAction);
   }
+}
+
+export function renderSlackAlert(
+  container: HTMLElement,
+  machineId: string | null,
+  reporterPeer: string,
+): void {
+  if (machineId === null) {
+    container.classList.add("is-hidden");
+    return;
+  }
+
+  container.innerHTML = `
+    <div class="slack-top">
+      <span class="slack-brand">
+        <span class="slack-hash">#</span>
+        Slack · #ops-alerts
+      </span>
+      <span class="slack-time">just now</span>
+    </div>
+    <p class="slack-message"><strong>Machine offline:</strong> <code>${escapeHtml(machineId)}</code> stopped responding to the mesh.</p>
+    <div class="slack-meta">Reported directly by peer ${escapeHtml(reporterPeer)} · no monitoring server</div>
+  `;
+  container.classList.remove("is-hidden");
 }
 
 export function renderHoverCard(
@@ -303,10 +311,14 @@ export function updateNodeLabels(
     const anyRestarting = activeMachines.some((machine) => machine.status === "restarting");
     const anyVerifying = activeMachines.some((machine) => machine.status === "verifying");
     const anyUnchanged = activeMachines.some((machine) => machine.status === "unchanged");
+    const offlineCount = activeMachines.filter((machine) => machine.status === "offline").length;
 
     meta.textContent = `${activeMachines.length} ${machineWord} · v${version}`;
 
-    if (anyRestarting) {
+    if (offlineCount > 0) {
+      badge.className = "node-label-badge badge-alert";
+      badge.textContent = `${offlineCount} machine dead`;
+    } else if (anyRestarting) {
       badge.className = "node-label-badge badge-warn";
       badge.textContent = "Restarting with new key";
     } else if (anyVerifying) {

@@ -2,6 +2,7 @@ import "./styles.css";
 import { CHAPTERS, type ChapterAction } from "./data/chapters";
 import { t, type Locale } from "./data/i18n";
 import {
+  createDynamicApp,
   createInitialApps,
   createInitialSecrets,
   type AppId,
@@ -10,12 +11,20 @@ import {
   type MachineStatus,
   type VaultSecret,
 } from "./data/topology";
-import { buildDiorama, triggerMachinePulse, updateMachineVisuals } from "./scene/diorama";
+import {
+  addAppToDiorama,
+  buildDiorama,
+  removeAppFromDiorama,
+  triggerMachinePulse,
+  updateMachineVisuals,
+} from "./scene/diorama";
 import { vaultVersionToNumber } from "./scene/materials";
 import { createPacketSystem, spawnPacket, updatePackets } from "./scene/packets";
 import { createStage, type PickResult } from "./scene/stage";
 import {
+  addNodeLabel,
   createNodeLabels,
+  removeNodeLabel,
   renderAppMenu,
   renderCurrentCaption,
   renderHoverCard,
@@ -27,14 +36,13 @@ import {
 } from "./ui/hud";
 
 const INITIAL_VAULT_VERSION = 42;
-
-const GOSSIP_NEIGHBORS: Record<AppId, AppId[]> = {
-  hogvaults: ["ec-mos-jp-gift-app", "rnr-uriwake", "prosusshop-jp-app", "angelux-app"],
-  "ec-mos-jp-gift-app": ["rnr-uriwake", "prosusshop-jp-app", "angelux-app", "hogvaults"],
-  "rnr-uriwake": ["prosusshop-jp-app", "angelux-app", "ec-mos-jp-gift-app", "hogvaults"],
-  "prosusshop-jp-app": ["angelux-app", "rnr-uriwake", "ec-mos-jp-gift-app", "hogvaults"],
-  "angelux-app": ["prosusshop-jp-app", "rnr-uriwake", "ec-mos-jp-gift-app", "hogvaults"],
-};
+const CORE_APP_IDS = new Set<AppId>([
+  "hogvaults",
+  "ec-mos-jp-gift-app",
+  "rnr-uriwake",
+  "prosusshop-jp-app",
+  "angelux-app",
+]);
 
 type PresentationState = {
   locale: Locale;
@@ -90,6 +98,7 @@ let chapterVisitId = 0;
 let chapterTimers: number[] = [];
 let adminGlowTimer: number | null = null;
 let peerHeartbeatTimer = 0;
+let dynamicAppCounter = 0;
 
 stage.attachPointer(diorama.pickables, handleHover, handleClick);
 
@@ -235,6 +244,10 @@ function setAppMachinesStatus(app: FlyApp, status: MachineStatus, active = true)
 }
 
 function applyChapterTopology(index: number): void {
+  if (index !== 9) {
+    cleanupDynamicApps();
+  }
+
   const hogvaults = findAppById("hogvaults");
   const mos = findAppById("ec-mos-jp-gift-app");
   const mosThird = mos.machines.find((machine) => machine.id === "ec-mos-nrt-c")!;
@@ -577,16 +590,46 @@ function joinAppToMesh(appId: AppId, seedPeer: IdentityId): void {
   });
 }
 
-function addRandomInactiveApp(): void {
-  const inactiveApps = state.apps.filter((app) => !app.active);
-  if (inactiveApps.length === 0) {
+function addRandomApp(): void {
+  const inactiveCore = state.apps.filter((app) => !app.active);
+  if (inactiveCore.length > 0) {
+    const chosen = inactiveCore[Math.floor(Math.random() * inactiveCore.length)];
+    const peers = findOnlinePeersExcluding(chosen.id);
+    const seedPeer: IdentityId = peers[0] ?? "admin-browser";
+    joinAppToMesh(chosen.id, seedPeer);
     return;
   }
 
-  const chosen = inactiveApps[Math.floor(Math.random() * inactiveApps.length)];
-  const peers = findOnlinePeersExcluding(chosen.id);
+  const created = createDynamicApp(dynamicAppCounter, state.vaultVersion);
+  dynamicAppCounter += 1;
+
+  state.apps.push(created.app);
+  state.secrets.push(...created.secrets);
+  addAppToDiorama(diorama, created.app);
+  addNodeLabel(labelsLayer, labelRegistry, created.app);
+
+  const peers = findOnlinePeersExcluding(created.app.id);
   const seedPeer: IdentityId = peers[0] ?? "admin-browser";
-  joinAppToMesh(chosen.id, seedPeer);
+  joinAppToMesh(created.app.id, seedPeer);
+}
+
+function cleanupDynamicApps(): void {
+  for (let index = state.apps.length - 1; index >= 0; index -= 1) {
+    const app = state.apps[index];
+    if (CORE_APP_IDS.has(app.id)) {
+      continue;
+    }
+
+    removeAppFromDiorama(diorama, app.id);
+    removeNodeLabel(labelRegistry, app.id);
+    state.apps.splice(index, 1);
+  }
+
+  for (let index = state.secrets.length - 1; index >= 0; index -= 1) {
+    if (!CORE_APP_IDS.has(state.secrets[index].appId)) {
+      state.secrets.splice(index, 1);
+    }
+  }
 }
 
 function changeRandomAppViaLaptop(): void {
@@ -634,12 +677,7 @@ function buildCaptionButtons(actions: ChapterAction[]): CaptionButton[] {
     } else if (action.id === "playground-change") {
       buttons.push({ label: strings.actionPlaygroundChange });
     } else if (action.id === "playground-add-app") {
-      const hasInactive = state.apps.some((app) => !app.active);
-      if (hasInactive) {
-        buttons.push({ label: strings.actionPlaygroundAddApp, secondary: true });
-      } else {
-        buttons.push({ label: strings.actionAllAppsAdded, secondary: true, disabled: true });
-      }
+      buttons.push({ label: strings.actionPlaygroundAddApp, secondary: true });
     }
   }
 
@@ -690,7 +728,7 @@ function handleChapterAction(action: ChapterAction): void {
   }
 
   if (action.id === "playground-add-app") {
-    addRandomInactiveApp();
+    addRandomApp();
   }
 }
 
@@ -758,7 +796,22 @@ function handleAppMenuAction(action: AppMenuAction): void {
   }
 
   const app = findAppById(targetAppId);
-  app.active = false;
+  if (CORE_APP_IDS.has(targetAppId)) {
+    app.active = false;
+  } else {
+    removeAppFromDiorama(diorama, targetAppId);
+    removeNodeLabel(labelRegistry, targetAppId);
+    const appIndex = state.apps.findIndex((entry) => entry.id === targetAppId);
+    if (appIndex >= 0) {
+      state.apps.splice(appIndex, 1);
+    }
+    for (let index = state.secrets.length - 1; index >= 0; index -= 1) {
+      if (state.secrets[index].appId === targetAppId) {
+        state.secrets.splice(index, 1);
+      }
+    }
+  }
+
   updateRevisionBadge();
   renderChapterCaption();
 }
@@ -811,7 +864,7 @@ function triggerSecretRotation(targetAppId: Exclude<AppId, "hogvaults">): void {
       onArrive: () => {
         applyRevisionToApp(appId, targetAppId, nextVersion, versionColorHex);
 
-        for (const neighbor of GOSSIP_NEIGHBORS[appId]) {
+        for (const neighbor of findOnlinePeersExcluding(appId)) {
           deliverToApp(neighbor, appId);
         }
       },

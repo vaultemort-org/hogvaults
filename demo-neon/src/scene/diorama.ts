@@ -308,6 +308,67 @@ export function updateMachineVisuals(
   }
 }
 
+export function addAppToDiorama(diorama: DioramaScene, app: FlyApp): void {
+  const plinth = buildAppPlinth(app, diorama.machines, diorama.pickables);
+  plinth.presenceProgress = 0;
+  plinth.group.visible = false;
+  diorama.rootGroup.add(plinth.group);
+  diorama.appPlinths.set(app.id, plinth);
+  diorama.nodeAnchors.set(app.id, plinth.anchorWorld.clone());
+  diorama.labelAnchors.set(app.id, plinth.labelWorld.clone());
+
+  // Connect this new app to every existing Fly.io app in the diorama
+  for (const existingId of diorama.appPlinths.keys()) {
+    if (existingId === app.id) {
+      continue;
+    }
+
+    const arc = buildSingleMeshArc(diorama.nodeAnchors, {
+      from: existingId,
+      to: app.id,
+      kind: "p2p",
+    });
+    if (arc) {
+      diorama.meshArcs.push(arc);
+      diorama.rootGroup.add(arc.mesh);
+    }
+  }
+}
+
+export function removeAppFromDiorama(diorama: DioramaScene, appId: AppId): void {
+  const plinth = diorama.appPlinths.get(appId);
+  if (plinth) {
+    diorama.rootGroup.remove(plinth.group);
+    diorama.appPlinths.delete(appId);
+  }
+
+  diorama.nodeAnchors.delete(appId);
+  diorama.labelAnchors.delete(appId);
+
+  for (const [machineId, visual] of Array.from(diorama.machines.entries())) {
+    if (visual.appId === appId) {
+      diorama.machines.delete(machineId);
+    }
+  }
+
+  for (let index = diorama.pickables.length - 1; index >= 0; index -= 1) {
+    const data = diorama.pickables[index].userData as { appId?: string };
+    if (data.appId === appId) {
+      diorama.pickables.splice(index, 1);
+    }
+  }
+
+  for (let index = diorama.meshArcs.length - 1; index >= 0; index -= 1) {
+    const arc = diorama.meshArcs[index];
+    if (arc.link.from === appId || arc.link.to === appId) {
+      diorama.rootGroup.remove(arc.mesh);
+      arc.mesh.geometry.dispose();
+      arc.material.dispose();
+      diorama.meshArcs.splice(index, 1);
+    }
+  }
+}
+
 export function triggerMachinePulse(
   diorama: DioramaScene,
   machineId: string,
@@ -704,35 +765,45 @@ function buildMeshArcs(anchors: Map<IdentityId, THREE.Vector3>): MeshArcVisual[]
   const arcs: MeshArcVisual[] = [];
 
   for (const link of MESH_LINKS) {
-    const start = anchors.get(link.from);
-    const end = anchors.get(link.to);
-    if (!start || !end) {
-      continue;
+    const arc = buildSingleMeshArc(anchors, link);
+    if (arc) {
+      arcs.push(arc);
     }
-
-    const mid = start.clone().add(end).multiplyScalar(0.5);
-    const distance = start.distanceTo(end);
-    if (link.kind === "trust-anchor") {
-      mid.y += 0.55;
-    } else {
-      mid.y += Math.min(2.6, 0.9 + distance * 0.16);
-    }
-
-    const curve = new THREE.QuadraticBezierCurve3(start, mid, end);
-    const style = ARC_STYLES[link.kind];
-    const geometry = new THREE.TubeGeometry(curve, 40, style.radius, 8, false);
-
-    const material = new THREE.MeshStandardMaterial({
-      color: style.color,
-      roughness: 0.45,
-      metalness: 0.25,
-      transparent: true,
-      opacity: style.opacity,
-    });
-
-    const mesh = new THREE.Mesh(geometry, material);
-    arcs.push({ link, curve, mesh, material });
   }
 
   return arcs;
+}
+
+function buildSingleMeshArc(
+  anchors: Map<IdentityId, THREE.Vector3>,
+  link: MeshLink,
+): MeshArcVisual | null {
+  const start = anchors.get(link.from);
+  const end = anchors.get(link.to);
+  if (!start || !end) {
+    return null;
+  }
+
+  const mid = start.clone().add(end).multiplyScalar(0.5);
+  const distance = start.distanceTo(end);
+  if (link.kind === "trust-anchor") {
+    mid.y += 0.55;
+  } else {
+    mid.y += Math.min(2.6, 0.9 + distance * 0.16);
+  }
+
+  const curve = new THREE.QuadraticBezierCurve3(start, mid, end);
+  const style = ARC_STYLES[link.kind];
+  const geometry = new THREE.TubeGeometry(curve, 40, style.radius, 8, false);
+
+  const material = new THREE.MeshStandardMaterial({
+    color: style.color,
+    roughness: 0.45,
+    metalness: 0.25,
+    transparent: true,
+    opacity: style.opacity,
+  });
+
+  const mesh = new THREE.Mesh(geometry, material);
+  return { link, curve, mesh, material };
 }

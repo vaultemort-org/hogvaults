@@ -1,9 +1,11 @@
-export type AppId =
+export type CoreAppId =
   | "hogvaults"
   | "ec-mos-jp-gift-app"
   | "rnr-uriwake"
   | "prosusshop-jp-app"
   | "angelux-app";
+
+export type AppId = string;
 
 export type IdentityId = "root" | "admin-browser" | AppId;
 
@@ -45,7 +47,7 @@ export type FlyApp = {
 
 export type VaultSecret = {
   path: string;
-  appId: Exclude<AppId, "hogvaults">;
+  appId: AppId;
   envName: string;
   sampleValue: string;
   rotatedValue: string;
@@ -419,4 +421,91 @@ export function getIdentityDisplayName(identity: IdentityId): string {
   }
 
   return identity;
+}
+
+const EXTRA_APP_NAMES = [
+  "caseplay-shop-app",
+  "pochitto-gift-api",
+  "mos-billing-worker",
+  "kuben-sync-app",
+  "tokyo-edge-api",
+  "infinition-cms",
+  "order-relay-jp",
+  "clinic-notify-app",
+];
+
+const EXTRA_ACCENTS = ["#0f766e", "#1d4ed8", "#b45309", "#9d174d", "#15803d", "#6d28d9"];
+
+export function createDynamicApp(
+  spawnIndex: number,
+  vaultVersion: number,
+): { app: FlyApp; secrets: VaultSecret[] } {
+  const baseName = EXTRA_APP_NAMES[spawnIndex % EXTRA_APP_NAMES.length];
+  const cycle = Math.floor(spawnIndex / EXTRA_APP_NAMES.length);
+  let appId = baseName;
+  if (cycle > 0) {
+    appId = `${baseName}-${cycle + 1}`;
+  }
+
+  // Place spawned apps on expanding concentric rings so they never overlap core apps
+  const ring = Math.floor(spawnIndex / 8);
+  const slot = spawnIndex % 8;
+  const radius = 10.6 + ring * 4.4;
+  const angle = -Math.PI * 0.72 + (slot / 8) * Math.PI * 2 + ring * 0.35;
+  const posX = Math.cos(angle) * radius;
+  const posZ = Math.sin(angle) * radius;
+
+  const machineCount = 2 + (spawnIndex % 2);
+  let plinthWidth = 3.2;
+  let offsets = [-0.78, 0.78];
+  if (machineCount === 3) {
+    plinthWidth = 4.5;
+    offsets = [-1.42, 0, 1.42];
+  }
+
+  const regions = ["nrt", "nrt", "hnd"];
+  const machines: FlyMachine[] = offsets.map((offsetX, idx) => {
+    const suffix = String.fromCharCode(97 + idx);
+    return {
+      id: `${appId}-${regions[idx]}-${suffix}`,
+      appId,
+      region: regions[idx],
+      endpointId: `${(spawnIndex + 10).toString(16)}a${idx}9f...e40${idx}c`,
+      offsetX,
+      offsetZ: 0,
+      active: true,
+      status: "booting",
+      vaultVersion,
+      restartCount: 0,
+      lastEvent: "Waiting for vault…",
+    };
+  });
+
+  const accentHex = EXTRA_ACCENTS[spawnIndex % EXTRA_ACCENTS.length];
+  const app: FlyApp = {
+    id: appId,
+    name: appId,
+    roleLabel: `/${appId}/`,
+    summary: `Dynamically added Fly.io app with ${machineCount} machines.`,
+    grantedPrefix: `/${appId}/`,
+    accentHex,
+    position: [posX, 0, posZ],
+    plinthSize: [plinthWidth, 2.3],
+    active: true,
+    machines,
+  };
+
+  const secrets: VaultSecret[] = [
+    {
+      path: `/${appId}/API_KEY`,
+      appId,
+      envName: "API_KEY",
+      sampleValue: `live_${appId.slice(0, 4)}_91a2`,
+      rotatedValue: `live_${appId.slice(0, 4)}_77c8`,
+      isRotated: false,
+      description: "Primary service API key",
+    },
+  ];
+
+  return { app, secrets };
 }

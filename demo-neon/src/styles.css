@@ -263,6 +263,8 @@ body,
   display: flex;
   flex-direction: column;
   gap: 5px;
+  max-height: 240px;
+  overflow-y: auto;
 }
 
 .hover-path-row {
@@ -947,6 +949,8 @@ body,
   display: flex;
   flex-direction: column;
   gap: 5px;
+  max-height: 240px;
+  overflow-y: auto;
 }
 
 .hover-path-row {

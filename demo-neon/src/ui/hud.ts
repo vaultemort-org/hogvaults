@@ -255,23 +255,35 @@ export function renderStepper(
 
 export type LabelRegistry = Map<IdentityId, HTMLElement>;
 
+export function addNodeLabel(layer: HTMLElement, registry: LabelRegistry, app: FlyApp): void {
+  const element = document.createElement("div");
+  element.className = "node-label";
+  element.innerHTML = `
+    <div class="node-label-top">
+      <span class="node-label-dot" style="background:${app.accentHex}"></span>
+      <span class="node-label-name">${escapeHtml(app.name)}</span>
+    </div>
+    <div class="node-label-meta" data-meta>${app.machines.length} machines</div>
+    <div class="node-label-badge badge-ok" data-badge>Synced</div>
+  `;
+  layer.appendChild(element);
+  registry.set(app.id, element);
+}
+
+export function removeNodeLabel(registry: LabelRegistry, appId: AppId): void {
+  const element = registry.get(appId);
+  if (element) {
+    element.remove();
+    registry.delete(appId);
+  }
+}
+
 export function createNodeLabels(layer: HTMLElement, apps: FlyApp[]): LabelRegistry {
   layer.innerHTML = "";
   const registry: LabelRegistry = new Map();
 
   for (const app of apps) {
-    const element = document.createElement("div");
-    element.className = "node-label";
-    element.innerHTML = `
-      <div class="node-label-top">
-        <span class="node-label-dot" style="background:${app.accentHex}"></span>
-        <span class="node-label-name">${escapeHtml(app.name)}</span>
-      </div>
-      <div class="node-label-meta" data-meta>${app.machines.length} machines</div>
-      <div class="node-label-badge badge-ok" data-badge>Synced</div>
-    `;
-    layer.appendChild(element);
-    registry.set(app.id, element);
+    addNodeLabel(layer, registry, app);
   }
 
   const adminElement = document.createElement("div");

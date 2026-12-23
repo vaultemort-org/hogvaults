@@ -734,7 +734,7 @@ function applyRevisionToApp(
         `Only ${app.name} (${activeCount} machines) restarts with the new secret while every other app stays online.`,
       );
     }
-  }, 550);
+  }, 800);
 
   window.setTimeout(() => {
     for (const machine of app.machines) {
@@ -743,7 +743,7 @@ function applyRevisionToApp(
         triggerMachinePulse(diorama, machine.id, 0x16a34a);
       }
     }
-  }, 2200);
+  }, 5400);
 }
 
 function spawnPeerHeartbeat(): void {

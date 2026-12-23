@@ -391,14 +391,12 @@ body,
   top: 78px;
   right: 20px;
   z-index: 22;
-  width: min(340px, calc(100vw - 32px));
+  width: min(360px, calc(100vw - 32px));
   padding: 14px 16px;
-  border-radius: 14px;
-  background: rgba(251, 250, 247, 0.96);
-  border: 1px solid var(--border-strong);
-  border-left: 4px solid #e01e5a;
-  box-shadow: var(--shadow-md);
-  backdrop-filter: blur(14px);
+  border-radius: 12px;
+  background: #1a1d21;
+  border: 1px solid #2e3238;
+  box-shadow: 0 16px 36px rgba(15, 18, 22, 0.28);
   animation: slackSlideIn 260ms ease;
 }
 
@@ -406,53 +404,35 @@ body,
   display: none;
 }
 
-.slack-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 6px;
+.slack-attachment {
+  border-left: 4px solid #e01e5a;
+  padding-left: 12px;
 }
 
-.slack-brand {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 12px;
+.slack-title {
+  font-size: 14px;
   font-weight: 700;
-  color: var(--ink);
+  color: #f8f9fa;
+  margin-bottom: 4px;
 }
 
-.slack-hash {
-  display: inline-grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
+.slack-body {
+  font-size: 13px;
+  color: #d1d2d3;
+  margin-bottom: 10px;
+}
+
+.slack-code {
+  margin: 0;
+  padding: 10px 12px;
   border-radius: 6px;
-  background: #4a154b;
-  color: #ffffff;
+  background: #222529;
+  border: 1px solid #383b40;
   font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.slack-time {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  color: var(--ink-muted);
-}
-
-.slack-message {
-  margin: 0 0 6px;
-  font-size: 12.5px;
-  line-height: 1.45;
-  color: var(--ink);
-}
-
-.slack-meta {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  color: var(--ink-secondary);
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: #e8e8e8;
+  overflow-x: auto;
 }
 
 @keyframes slackSlideIn {

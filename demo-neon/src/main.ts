@@ -1,5 +1,6 @@
 import "./styles.css";
 import { CHAPTERS, type ChapterAction } from "./data/chapters";
+import { t, type Locale } from "./data/i18n";
 import {
   createInitialApps,
   createInitialSecrets,
@@ -33,12 +34,15 @@ const GOSSIP_NEIGHBORS: Record<AppId, AppId[]> = {
 };
 
 type PresentationState = {
+  locale: Locale;
   chapterIndex: number;
   vaultVersion: number;
   apps: FlyApp[];
   secrets: VaultSecret[];
   adminActive: boolean;
   hoveredIdentity: IdentityId | null;
+  alertMachineId: string | null;
+  alertReporter: string;
   autoplay: boolean;
 };
 
@@ -49,17 +53,23 @@ const slackToast = mustGetElement("slack-toast");
 const focusCaption = mustGetElement("focus-caption");
 const stepperPills = mustGetElement("stepper-pills");
 const revisionBadge = mustGetElement("vault-revision-badge");
+const hoverHint = mustGetElement("hover-hint");
+const autoplayLabel = mustGetElement("autoplay-label");
+const btnLang = mustGetElement("btn-lang") as HTMLButtonElement;
 const btnAutoplay = mustGetElement("btn-autoplay") as HTMLButtonElement;
 const btnPrev = mustGetElement("btn-prev") as HTMLButtonElement;
 const btnNext = mustGetElement("btn-next") as HTMLButtonElement;
 
 const state: PresentationState = {
+  locale: "en",
   chapterIndex: 0,
   vaultVersion: INITIAL_VAULT_VERSION,
   apps: createInitialApps(),
   secrets: createInitialSecrets(),
   adminActive: false,
   hoveredIdentity: null,
+  alertMachineId: null,
+  alertReporter: "",
   autoplay: false,
 };
 
@@ -89,6 +99,17 @@ btnNext.addEventListener("click", () => {
   goToChapter((state.chapterIndex + 1) % CHAPTERS.length);
 });
 
+btnLang.addEventListener("click", () => {
+  if (state.locale === "en") {
+    state.locale = "ja";
+  } else {
+    state.locale = "en";
+  }
+
+  document.documentElement.lang = state.locale;
+  applyLocaleToUi();
+});
+
 btnAutoplay.addEventListener("click", () => {
   state.autoplay = !state.autoplay;
   syncTopbarButtons();
@@ -113,6 +134,7 @@ window.addEventListener("resize", () => {
   stage.resize();
 });
 
+applyLocaleToUi();
 goToChapter(0);
 
 let lastTime = performance.now();
@@ -151,12 +173,28 @@ function animate(now: number): void {
     state.adminActive,
     state.hoveredIdentity,
     false,
+    state.locale,
   );
 }
 
 requestAnimationFrame(animate);
 
 // support
+function applyLocaleToUi(): void {
+  const strings = t(state.locale);
+  hoverHint.textContent = strings.hoverHint;
+  autoplayLabel.textContent = strings.autoTour;
+  btnLang.textContent = strings.langSwitch;
+
+  renderChapterCaption();
+  renderStepper(stepperPills, state.chapterIndex, state.locale, (nextIndex) => {
+    pauseAutoplayIfActive();
+    goToChapter(nextIndex);
+  });
+  updateRevisionBadge();
+  renderSlackAlert(slackToast, state.alertMachineId, state.alertReporter, state.locale);
+}
+
 function clearChapterTimers(): void {
   for (const timer of chapterTimers) {
     window.clearTimeout(timer);
@@ -184,13 +222,15 @@ function goToChapter(index: number): void {
 
   stage.setCameraGoal(chapter.cameraPosition, chapter.cameraTarget);
   state.hoveredIdentity = null;
-  renderHoverCard(hoverCard, null, state.secrets, 0, 0);
-  renderSlackAlert(slackToast, null, "");
+  state.alertMachineId = null;
+  state.alertReporter = "";
+  renderHoverCard(hoverCard, null, state.secrets, state.locale, 0, 0);
+  renderSlackAlert(slackToast, null, "", state.locale);
 
   applyChapterTopology(index);
 
   renderChapterCaption();
-  renderStepper(stepperPills, index, (nextIndex) => {
+  renderStepper(stepperPills, index, state.locale, (nextIndex) => {
     pauseAutoplayIfActive();
     goToChapter(nextIndex);
   });
@@ -346,7 +386,6 @@ function applyChapterTopology(index: number): void {
     return;
   }
 
-  // Chapter 9: Peer-to-peer Slack alert when a machine dies (no dedicated healthcheck server)
   state.adminActive = false;
   hogvaults.active = false;
   mos.active = true;
@@ -355,36 +394,71 @@ function applyChapterTopology(index: number): void {
   prosus.active = true;
   angelux.active = true;
 
-  scheduleChapterTimer(700, () => {
+  scheduleChapterTimer(600, () => {
     runMachineAlertDemo();
   });
 }
 
 function runMachineAlertDemo(): void {
+  const visitId = chapterVisitId;
   clearChapterTimers();
-  renderSlackAlert(slackToast, null, "");
+  state.alertMachineId = null;
+  state.alertReporter = "";
+  renderSlackAlert(slackToast, null, "", state.locale);
 
   const rnr = findAppById("rnr-uriwake");
   const failingMachine = rnr.machines.find((machine) => machine.id === "rnr-nrt-b")!;
   setAppMachinesStatus(rnr, "running", true);
   updateRevisionBadge();
 
-  scheduleChapterTimer(450, () => {
+  // 1. Machine goes offline
+  scheduleChapterTimer(400, () => {
     failingMachine.status = "offline";
     triggerMachinePulse(diorama, failingMachine.id, 0xdc2626);
     updateRevisionBadge();
   });
 
-  scheduleChapterTimer(1150, () => {
-    const mos = findAppById("ec-mos-jp-gift-app");
-    const prosus = findAppById("prosusshop-jp-app");
-    for (const machine of [...mos.machines, ...prosus.machines]) {
-      if (machine.active) {
-        triggerMachinePulse(diorama, machine.id, 0xd97706);
-      }
-    }
+  // 2. Neighboring peers send probe orbs to check on the offline machine
+  scheduleChapterTimer(1050, () => {
+    spawnPacket(packets, diorama, "ec-mos-jp-gift-app", "rnr-uriwake", {
+      colorHex: 0xd97706,
+      speed: 0.9,
+      onArrive: () => {
+        if (chapterVisitId !== visitId) {
+          return;
+        }
 
-    renderSlackAlert(slackToast, failingMachine.id, "ec-mos-jp-gift-app");
+        triggerMachinePulse(diorama, failingMachine.id, 0xdc2626);
+        const mos = findAppById("ec-mos-jp-gift-app");
+        for (const machine of mos.machines) {
+          if (machine.active) {
+            triggerMachinePulse(diorama, machine.id, 0xd97706);
+          }
+        }
+
+        // 3. No response confirmed -> peer sends Slack alert directly
+        state.alertMachineId = failingMachine.id;
+        state.alertReporter = "rnr-uriwake";
+        renderSlackAlert(slackToast, state.alertMachineId, state.alertReporter, state.locale);
+      },
+    });
+
+    spawnPacket(packets, diorama, "prosusshop-jp-app", "rnr-uriwake", {
+      colorHex: 0xd97706,
+      speed: 0.85,
+      onArrive: () => {
+        if (chapterVisitId !== visitId) {
+          return;
+        }
+
+        const prosus = findAppById("prosusshop-jp-app");
+        for (const machine of prosus.machines) {
+          if (machine.active) {
+            triggerMachinePulse(diorama, machine.id, 0xd97706);
+          }
+        }
+      },
+    });
   });
 }
 
@@ -530,15 +604,29 @@ function getChapterActionLabel(action: ChapterAction | null): string | null {
     return null;
   }
 
-  if (action.id === "toggle-laptop") {
-    if (state.adminActive) {
-      return "Close Admin Laptop";
-    }
+  const strings = t(state.locale);
 
-    return "Open Admin Laptop";
+  if (action.id === "rotate-target") {
+    return strings.actionUpdateRnr;
   }
 
-  return action.label;
+  if (action.id === "toggle-laptop") {
+    if (state.adminActive) {
+      return strings.actionCloseLaptop;
+    }
+
+    return strings.actionOpenLaptop;
+  }
+
+  if (action.id === "replay-deploy") {
+    return strings.actionReplayDeploy;
+  }
+
+  if (action.id === "replay-outage") {
+    return strings.actionReplayOutage;
+  }
+
+  return strings.actionReplayAlert;
 }
 
 function renderChapterCaption(): void {
@@ -546,6 +634,7 @@ function renderChapterCaption(): void {
   renderCurrentCaption(
     focusCaption,
     state.chapterIndex,
+    state.locale,
     getChapterActionLabel(chapter.action),
     () => {
       if (chapter.action) {
@@ -595,7 +684,7 @@ function handleHover(pick: PickResult | null, clientX: number, clientY: number):
   }
 
   state.hoveredIdentity = nextIdentity;
-  renderHoverCard(hoverCard, nextIdentity, state.secrets, clientX, clientY);
+  renderHoverCard(hoverCard, nextIdentity, state.secrets, state.locale, clientX, clientY);
 }
 
 function triggerSecretRotation(targetAppId: Exclude<AppId, "hogvaults">): void {
@@ -734,17 +823,11 @@ function updateRevisionBadge(): void {
     }
   }
 
-  let appWord = "Apps";
-  if (onlineApps === 1) {
-    appWord = "App";
-  }
-
-  let machineWord = "Machines";
-  if (onlineMachines === 1) {
-    machineWord = "Machine";
-  }
-
-  revisionBadge.textContent = `Vault v${state.vaultVersion} · ${onlineApps} Online ${appWord} · ${onlineMachines} ${machineWord}`;
+  revisionBadge.textContent = t(state.locale).topbarStats(
+    state.vaultVersion,
+    onlineApps,
+    onlineMachines,
+  );
 }
 
 function pauseAutoplayIfActive(): void {

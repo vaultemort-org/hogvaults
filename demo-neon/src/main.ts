@@ -259,10 +259,10 @@ function applyChapterTopology(index: number): void {
     scheduleChapterTimer(450, () => {
       joinAppToMesh("rnr-uriwake", "ec-mos-jp-gift-app");
     });
-    scheduleChapterTimer(1050, () => {
+    scheduleChapterTimer(1750, () => {
       joinAppToMesh("prosusshop-jp-app", "rnr-uriwake");
     });
-    scheduleChapterTimer(1650, () => {
+    scheduleChapterTimer(3050, () => {
       joinAppToMesh("angelux-app", "ec-mos-jp-gift-app");
     });
     return;
@@ -498,26 +498,40 @@ function runBackupCycle(): void {
 }
 
 function joinAppToMesh(appId: Exclude<AppId, "ec-mos-jp-gift-app">, seedPeer: IdentityId): void {
+  const visitId = chapterVisitId;
   const app = findAppById(appId);
   app.active = true;
-  setAppMachinesStatus(app, "running", true);
+  setAppMachinesStatus(app, "booting", true);
   updateRevisionBadge();
 
-  const versionColorHex = vaultVersionToNumber(state.vaultVersion);
-  spawnPacket(packets, diorama, seedPeer, appId, {
-    colorHex: versionColorHex,
-    speed: 1.0,
-    onArrive: () => {
-      for (const machine of app.machines) {
-        triggerMachinePulse(diorama, machine.id, versionColorHex);
-      }
-    },
-  });
-
   setLiveComment(
-    `Joined · ${app.name}`,
-    `${app.name} joined the network — hover any app to see which secret paths it can read.`,
+    `Joining · ${app.name}`,
+    `${app.name} started with empty machines and is waiting for the locked vault from peers.`,
   );
+
+  const versionColorHex = vaultVersionToNumber(state.vaultVersion);
+  scheduleChapterTimer(650, () => {
+    spawnPacket(packets, diorama, seedPeer, appId, {
+      colorHex: versionColorHex,
+      speed: 0.9,
+      onArrive: () => {
+        if (chapterVisitId !== visitId) {
+          return;
+        }
+
+        setAppMachinesStatus(app, "running", true);
+        updateRevisionBadge();
+        for (const machine of app.machines) {
+          triggerMachinePulse(diorama, machine.id, versionColorHex);
+        }
+
+        setLiveComment(
+          `Synced · ${app.name}`,
+          `${app.name} received the locked vault — hover any app to see which secret paths it can read.`,
+        );
+      },
+    });
+  });
 }
 
 function toggleAdminLaptop(): void {
@@ -652,11 +666,10 @@ function triggerSecretRotation(targetAppId: Exclude<AppId, "hogvaults">): void {
     window.clearTimeout(adminGlowTimer);
   }
 
-  diorama.adminScreenMaterial.color.setHex(versionColorHex);
   diorama.adminScreenMaterial.emissive.setHex(versionColorHex);
-  diorama.adminScreenMaterial.emissiveIntensity = 1.1;
+  diorama.adminScreenMaterial.emissiveIntensity = 0.55;
   adminGlowTimer = window.setTimeout(() => {
-    diorama.adminScreenMaterial.emissiveIntensity = 0.25;
+    diorama.adminScreenMaterial.emissiveIntensity = 0.08;
     adminGlowTimer = null;
   }, 650);
 

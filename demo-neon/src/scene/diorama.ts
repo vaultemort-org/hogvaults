@@ -362,6 +362,20 @@ function buildDraftingTable(): THREE.Group {
   ring.position.set(1.2, 0.002, -0.6);
   group.add(ring);
 
+  // Subtle Vaultemort watermark on the architectural table
+  const watermarkTexture = createWatermarkTexture("./vaultemort-logo.png");
+  const watermarkGeometry = new THREE.PlaneGeometry(5.2, 3.9);
+  const watermarkMaterial = new THREE.MeshBasicMaterial({
+    map: watermarkTexture,
+    transparent: true,
+    opacity: 0.08,
+    depthWrite: false,
+  });
+  const watermark = new THREE.Mesh(watermarkGeometry, watermarkMaterial);
+  watermark.rotation.x = -Math.PI / 2;
+  watermark.position.set(1.2, 0.003, -0.6);
+  group.add(watermark);
+
   return group;
 }
 
@@ -585,12 +599,14 @@ function buildAdminBrowserStation(pickables: THREE.Object3D[]): {
   lid.castShadow = true;
   lidGroup.add(lid);
 
+  const screenTexture = createLogoScreenTexture("./hogvaults-logo.png");
   const screenMaterial = new THREE.MeshStandardMaterial({
-    color: 0x181c24,
+    map: screenTexture,
+    color: 0xffffff,
     emissive: new THREE.Color(0xc27803),
-    emissiveIntensity: 0.22,
-    roughness: 0.18,
-    metalness: 0.1,
+    emissiveIntensity: 0.08,
+    roughness: 0.22,
+    metalness: 0.05,
   });
 
   const screen = new THREE.Mesh(new THREE.PlaneGeometry(1.42, 0.84), screenMaterial);
@@ -617,6 +633,71 @@ function buildAdminBrowserStation(pickables: THREE.Object3D[]): {
     anchorWorld: new THREE.Vector3(position[0], 0.95, position[2]),
     labelWorld: new THREE.Vector3(position[0], 2.2, position[2]),
   };
+}
+
+function createLogoScreenTexture(imageUrl: string): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 1024;
+  canvas.height = 608;
+  const ctx = canvas.getContext("2d")!;
+
+  ctx.fillStyle = "#fbfaf7";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 8;
+
+  const image = new Image();
+  image.onload = () => {
+    ctx.fillStyle = "#fbfaf7";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    const maxWidth = canvas.width * 0.82;
+    const maxHeight = canvas.height * 0.56;
+    const scale = Math.min(maxWidth / image.width, maxHeight / image.height);
+    const drawWidth = image.width * scale;
+    const drawHeight = image.height * scale;
+    const drawX = (canvas.width - drawWidth) / 2;
+    const drawY = (canvas.height - drawHeight) / 2;
+
+    ctx.drawImage(image, drawX, drawY, drawWidth, drawHeight);
+    texture.needsUpdate = true;
+  };
+  image.src = imageUrl;
+
+  return texture;
+}
+
+function createWatermarkTexture(imageUrl: string): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 1024;
+  canvas.height = 768;
+  const ctx = canvas.getContext("2d")!;
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+
+  const image = new Image();
+  image.onload = () => {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+    // Turn white background transparent so only the dark Vaultemort mark prints onto the table
+    const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const pixels = imgData.data;
+    for (let index = 0; index < pixels.length; index += 4) {
+      const brightness = (pixels[index] + pixels[index + 1] + pixels[index + 2]) / 3;
+      if (brightness > 210) {
+        pixels[index + 3] = 0;
+      }
+    }
+
+    ctx.putImageData(imgData, 0, 0);
+    texture.needsUpdate = true;
+  };
+  image.src = imageUrl;
+
+  return texture;
 }
 
 function buildMeshArcs(anchors: Map<IdentityId, THREE.Vector3>): MeshArcVisual[] {

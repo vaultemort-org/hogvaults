@@ -675,7 +675,11 @@ function buildCaptionButtons(actions: ChapterAction[]): CaptionButton[] {
     } else if (action.id === "replay-alert") {
       buttons.push({ label: strings.actionReplayAlert });
     } else if (action.id === "playground-change") {
-      buttons.push({ label: strings.actionPlaygroundChange });
+      if (state.adminActive) {
+        buttons.push({ label: strings.actionPlaygroundChange });
+      } else {
+        buttons.push({ label: strings.actionConnectLaptop });
+      }
     } else if (action.id === "playground-add-app") {
       buttons.push({ label: strings.actionPlaygroundAddApp, secondary: true });
     }
@@ -723,6 +727,12 @@ function handleChapterAction(action: ChapterAction): void {
   }
 
   if (action.id === "playground-change") {
+    if (!state.adminActive) {
+      state.adminActive = true;
+      renderChapterCaption();
+      return;
+    }
+
     changeRandomAppViaLaptop();
     return;
   }
@@ -759,54 +769,71 @@ function handleClick(pick: PickResult | null, clientX: number, clientY: number):
     return;
   }
 
-  if (!pick || pick.kind === "special") {
+  if (!pick) {
     closeAppMenu();
     return;
   }
 
-  const app = findAppById(pick.appId);
-  if (!app.active) {
+  let menuTarget: IdentityId | null = null;
+  if (pick.kind === "special") {
+    if (pick.identity === "admin-browser" && state.adminActive) {
+      menuTarget = "admin-browser";
+    }
+  } else {
+    const app = findAppById(pick.appId);
+    if (app.active) {
+      menuTarget = pick.appId;
+    }
+  }
+
+  if (menuTarget === null) {
     closeAppMenu();
     return;
   }
 
-  state.menuAppId = pick.appId;
+  state.menuAppId = menuTarget;
   state.menuX = clientX;
   state.menuY = clientY;
   state.hoveredIdentity = null;
   renderHoverCard(hoverCard, null, state.secrets, state.locale, 0, 0);
-  renderAppMenu(appMenu, pick.appId, state.locale, clientX, clientY, handleAppMenuAction);
+  renderAppMenu(appMenu, menuTarget, state.locale, clientX, clientY, handleAppMenuAction);
 }
 
 function handleAppMenuAction(action: AppMenuAction): void {
-  const targetAppId = state.menuAppId;
+  const targetIdentity = state.menuAppId;
   closeAppMenu();
-  if (targetAppId === null) {
+  if (targetIdentity === null) {
+    return;
+  }
+
+  if (action === "disconnect-laptop") {
+    state.adminActive = false;
+    renderChapterCaption();
     return;
   }
 
   if (action === "redeploy") {
-    runDeploymentDemo(targetAppId);
+    runDeploymentDemo(targetIdentity);
     return;
   }
 
   if (action === "kill-alert") {
-    runMachineAlertDemo(targetAppId);
+    runMachineAlertDemo(targetIdentity);
     return;
   }
 
-  const app = findAppById(targetAppId);
-  if (CORE_APP_IDS.has(targetAppId)) {
+  const app = findAppById(targetIdentity);
+  if (CORE_APP_IDS.has(targetIdentity)) {
     app.active = false;
   } else {
-    removeAppFromDiorama(diorama, targetAppId);
-    removeNodeLabel(labelRegistry, targetAppId);
-    const appIndex = state.apps.findIndex((entry) => entry.id === targetAppId);
+    removeAppFromDiorama(diorama, targetIdentity);
+    removeNodeLabel(labelRegistry, targetIdentity);
+    const appIndex = state.apps.findIndex((entry) => entry.id === targetIdentity);
     if (appIndex >= 0) {
       state.apps.splice(appIndex, 1);
     }
     for (let index = state.secrets.length - 1; index >= 0; index -= 1) {
-      if (state.secrets[index].appId === targetAppId) {
+      if (state.secrets[index].appId === targetIdentity) {
         state.secrets.splice(index, 1);
       }
     }

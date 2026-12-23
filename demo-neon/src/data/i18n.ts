@@ -39,11 +39,13 @@ type LocaleStrings = {
   actionReplayOutage: string;
   actionReplayAlert: string;
   actionPlaygroundChange: string;
+  actionConnectLaptop: string;
   actionPlaygroundAddApp: string;
   actionAllAppsAdded: string;
   menuRedeploy: string;
   menuKillAlert: string;
   menuRemoveApp: string;
+  menuDisconnectLaptop: string;
   slackTitle: string;
   slackBody: string;
   chapters: ChapterCopy[];
@@ -97,11 +99,13 @@ const TRANSLATIONS: Record<Locale, LocaleStrings> = {
     actionReplayOutage: "Replay Outage",
     actionReplayAlert: "Replay Machine Failure",
     actionPlaygroundChange: "Change via Laptop",
+    actionConnectLaptop: "Connect Laptop",
     actionPlaygroundAddApp: "Add Random App",
     actionAllAppsAdded: "All Apps Active",
     menuRedeploy: "Redeploy",
     menuKillAlert: "Kill Machine (Alert)",
     menuRemoveApp: "Remove App",
+    menuDisconnectLaptop: "Disconnect Laptop",
     slackTitle: "Machine failure detected",
     slackBody: "The machine was reported unreachable.",
     chapters: [
@@ -180,11 +184,13 @@ const TRANSLATIONS: Record<Locale, LocaleStrings> = {
     actionReplayOutage: "障害を再生",
     actionReplayAlert: "マシン障害を再生",
     actionPlaygroundChange: "管理用PCで更新",
+    actionConnectLaptop: "管理用PCを接続",
     actionPlaygroundAddApp: "アプリを追加",
     actionAllAppsAdded: "全アプリ稼働中",
     menuRedeploy: "再デプロイ",
     menuKillAlert: "マシン停止（アラート）",
     menuRemoveApp: "アプリを削除",
+    menuDisconnectLaptop: "管理用PCを切断",
     slackTitle: "マシン障害を検知",
     slackBody: "マシンへの到達不能が報告されました。",
     chapters: [

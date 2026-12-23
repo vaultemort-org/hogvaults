@@ -66,28 +66,35 @@ export function renderCurrentCaption(
   });
 }
 
-export type AppMenuAction = "redeploy" | "kill-alert" | "remove";
+export type AppMenuAction = "redeploy" | "kill-alert" | "remove" | "disconnect-laptop";
 
 export function renderAppMenu(
   menu: HTMLElement,
-  appId: AppId | null,
+  identity: IdentityId | null,
   locale: Locale,
   clientX: number,
   clientY: number,
   onSelect: (action: AppMenuAction) => void,
 ): void {
-  if (appId === null) {
+  if (identity === null) {
     menu.classList.add("is-hidden");
     return;
   }
 
   const strings = t(locale);
-  menu.innerHTML = `
-    <div class="app-menu-title">${escapeHtml(appId)}</div>
-    <button class="app-menu-item" type="button" data-menu-action="redeploy">${escapeHtml(strings.menuRedeploy)}</button>
-    <button class="app-menu-item" type="button" data-menu-action="kill-alert">${escapeHtml(strings.menuKillAlert)}</button>
-    <button class="app-menu-item is-danger" type="button" data-menu-action="remove">${escapeHtml(strings.menuRemoveApp)}</button>
-  `;
+  if (identity === "admin-browser") {
+    menu.innerHTML = `
+      <div class="app-menu-title">${escapeHtml(strings.adminLaptopName)}</div>
+      <button class="app-menu-item is-danger" type="button" data-menu-action="disconnect-laptop">${escapeHtml(strings.menuDisconnectLaptop)}</button>
+    `;
+  } else {
+    menu.innerHTML = `
+      <div class="app-menu-title">${escapeHtml(identity)}</div>
+      <button class="app-menu-item" type="button" data-menu-action="redeploy">${escapeHtml(strings.menuRedeploy)}</button>
+      <button class="app-menu-item" type="button" data-menu-action="kill-alert">${escapeHtml(strings.menuKillAlert)}</button>
+      <button class="app-menu-item is-danger" type="button" data-menu-action="remove">${escapeHtml(strings.menuRemoveApp)}</button>
+    `;
+  }
 
   menu.classList.remove("is-hidden");
 

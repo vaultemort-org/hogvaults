@@ -1,6 +1,6 @@
 .git
 .tmp
-target
+**/target
 **/node_modules
 **/dist
 src/frontend/src/wasm

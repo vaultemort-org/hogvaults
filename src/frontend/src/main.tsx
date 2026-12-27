@@ -33,7 +33,6 @@ import { GuidesView } from "./GuidesView";
 import { MembersView } from "./MembersView";
 import { QueueSidebar, celebrationDurationMs, describeChange } from "./QueueSidebar";
 import { SecretsView } from "./SecretsView";
-import { TrashIcon } from "./TrashIcon";
 import "./styles.css";
 
 type Tab = "secrets" | "members" | "guides";
@@ -168,6 +167,7 @@ function HogvaultsApp() {
   const [extraPeersInput, setExtraPeersInput] = useState("");
   const [extraPeers, setExtraPeers] = useState<string[]>([]);
   const [savedConnectionNames, setSavedConnectionNames] = useState<string[]>([]);
+  const [savedConnectionsOpen, setSavedConnectionsOpen] = useState(false);
   const [rememberConnection, setRememberConnection] = useState(false);
   const [connectionName, setConnectionName] = useState("");
   const [tab, setTab] = useState<Tab>("secrets");
@@ -280,6 +280,35 @@ function HogvaultsApp() {
       pushToast("error", errorMessage(error, "Failed to read saved connections."));
     });
   }, [pushToast]);
+
+  useEffect(() => {
+    if (!savedConnectionsOpen) {
+      return;
+    }
+
+    function closeMenu(event: Event) {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest(".saved-connections")) {
+        return;
+      }
+
+      setSavedConnectionsOpen(false);
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setSavedConnectionsOpen(false);
+      }
+    }
+
+    window.addEventListener("pointerdown", closeMenu);
+    window.addEventListener("keydown", handleKeyDown);
+
+    return () => {
+      window.removeEventListener("pointerdown", closeMenu);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [savedConnectionsOpen]);
 
   const effective = useMemo<EffectiveVault>(() => {
     if (!vault) {
@@ -571,6 +600,7 @@ function HogvaultsApp() {
   }
 
   async function handleOpenSavedConnection(store: SavedConnections, name: string) {
+    setSavedConnectionsOpen(false);
     setBusy(true);
     let connection: SavedConnection;
     try {
@@ -587,8 +617,14 @@ function HogvaultsApp() {
   async function handleForgetSavedConnection(store: SavedConnections, name: string) {
     try {
       await store.forget(name);
-      setSavedConnectionNames(await store.names());
-      pushToast("success", `Forgot saved connection: ${name}.`);
+
+      const remainingNames = await store.names();
+      setSavedConnectionNames(remainingNames);
+      if (remainingNames.length === 0) {
+        setSavedConnectionsOpen(false);
+      }
+
+      pushToast("success", `Removed saved token: ${name}.`);
     } catch (error) {
       pushToast("error", errorMessage(error, "Failed to forget the connection."));
     }
@@ -1061,7 +1097,10 @@ function HogvaultsApp() {
                 type="button"
                 className={`tab-btn ${tab === id ? "active" : ""}`}
                 aria-current={tab === id ? "page" : undefined}
-                onClick={() => setTab(id)}
+                onClick={() => {
+                  setTab(id);
+                  setSavedConnectionsOpen(false);
+                }}
               >
                 {label}
               </button>
@@ -1139,30 +1178,45 @@ function HogvaultsApp() {
             Paste your <code>VAULTEMORT_TOKEN</code> to decrypt readable secrets, or manage and sign updates as an admin.
           </p>
           {savedConnections && savedConnectionNames.length > 0 && (
-            <ul className="saved-connections" aria-label="Saved Connections">
-              {savedConnectionNames.map((name) => (
-                <li key={name}>
-                  <button
-                    type="button"
-                    className="saved-connection-open"
-                    disabled={busy}
-                    onClick={() => void handleOpenSavedConnection(savedConnections, name)}
-                  >
-                    {name}
-                  </button>
-                  <button
-                    type="button"
-                    className="icon-btn icon-danger"
-                    title={`Forget ${name}`}
-                    aria-label={`Forget ${name}`}
-                    disabled={busy}
-                    onClick={() => void handleForgetSavedConnection(savedConnections, name)}
-                  >
-                    <TrashIcon />
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <div className="saved-connections">
+              <button
+                type="button"
+                className="saved-connections-trigger"
+                aria-expanded={savedConnectionsOpen}
+                disabled={busy}
+                onClick={() => setSavedConnectionsOpen((open) => !open)}
+              >
+                <span>Pick saved tokens</span>
+                <span className="chevron" aria-hidden="true">▾</span>
+              </button>
+              {savedConnectionsOpen && (
+                <ul className="saved-connections-menu" aria-label="Saved tokens">
+                  {savedConnectionNames.map((name) => (
+                    <li key={name} className="saved-connection-item">
+                      <button
+                        type="button"
+                        className="saved-connection-open"
+                        title={name}
+                        disabled={busy}
+                        onClick={() => void handleOpenSavedConnection(savedConnections, name)}
+                      >
+                        {name}
+                      </button>
+                      <button
+                        type="button"
+                        className="saved-connection-remove"
+                        title={`Remove ${name}`}
+                        aria-label={`Remove ${name}`}
+                        disabled={busy}
+                        onClick={() => void handleForgetSavedConnection(savedConnections, name)}
+                      >
+                        ×
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           )}
           <form onSubmit={handleLogin}>
             <label>

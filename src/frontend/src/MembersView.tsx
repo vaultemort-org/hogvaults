@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { formatTimestamp, shortId, type MemberRowState, type NodeStatus } from "./api";
+import { features } from "./features";
 import { positionRowTooltip } from "./rowTooltip";
 
 type MembersViewProps = {
@@ -198,7 +199,7 @@ export function MembersView({
     const isPersistent = persistentNodeIds.includes(id);
     const isRoot = id === rootId;
     const isVaultAdmin = !isRoot && adminIds.includes(id);
-    const canRunPersistentNode = !isPersistent && (isSession || Boolean(memberTokens[id]));
+    const canRunPersistentNode = features.persistentNodes && !isPersistent && (isSession || Boolean(memberTokens[id]));
 
     return (
       <div key={key} className={`member-item state-${rowState}`}>
@@ -477,7 +478,7 @@ export function MembersView({
         </div>
       </div>
 
-      {isAdmin && (
+      {isAdmin && features.persistentNodes && (
         <div className="path-group">
           <div className="path-group-header">
             <div className="path-group-toggle static">

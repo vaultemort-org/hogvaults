@@ -10,6 +10,7 @@ import initWasm, {
   start_node as wasmStartNode,
   stop_node as wasmStopNode,
 } from "./wasm/hogvaults_wasm";
+import { features } from "./features";
 
 export type VaultData = {
   session_member_id: string;
@@ -228,19 +229,21 @@ async function loadVaultSnapshot(
 
   let persistentNodeIds: string[] = [];
   let nodesAuthError: ApiClientError | null = null;
-  try {
-    persistentNodeIds = await signedNodeRequest<string[]>(
-      "/api/nodes",
-      token,
-      "list_nodes",
-      "",
-      { extraPeers },
-    );
-  } catch (error) {
-    if (!(error instanceof ApiClientError && error.status === 401)) {
-      throw error;
+  if (features.persistentNodes) {
+    try {
+      persistentNodeIds = await signedNodeRequest<string[]>(
+        "/api/nodes",
+        token,
+        "list_nodes",
+        "",
+        { extraPeers },
+      );
+    } catch (error) {
+      if (!(error instanceof ApiClientError && error.status === 401)) {
+        throw error;
+      }
+      nodesAuthError = error;
     }
-    nodesAuthError = error;
   }
 
   const syncPeers = uniqueRemotePeers([extraPeers, persistentNodeIds], sessionMemberId);

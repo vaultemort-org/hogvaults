@@ -119,6 +119,7 @@ fn spawn_agent(config: NodeConfig) -> (RunningNode, watch::Receiver<AgentStartup
         let network = NetworkConfig {
             peers: agent_peers,
             check_timeout: SYNC_TIMEOUT,
+            mdns: true,
             ..NetworkConfig::default()
         };
 

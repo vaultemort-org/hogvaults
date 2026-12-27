@@ -32,8 +32,11 @@ async fn main() {
     let frontend_dir =
         env::var("FRONTEND_DIRECTORY").unwrap_or_else(|_| DEFAULT_FRONTEND_DIR.to_owned());
 
+    let mdns = env::args().skip(1).any(|arg| arg == "--mdns");
+
     let network = NetworkConfig {
         check_timeout: Duration::from_secs(15),
+        mdns,
         ..Default::default()
     };
 

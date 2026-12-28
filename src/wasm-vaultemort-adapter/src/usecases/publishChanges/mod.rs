@@ -27,8 +27,8 @@ pub struct PublishedVault {
 enum ChangeOperation {
     Set { path: String, value: String },
     Delete { path: String },
-    SetLabel { id: String, label: String },
-    RemoveLabel { id: String },
+    SetMetadata { key: String, value: String },
+    RemoveMetadata { key: String },
     AddMember { path: String, id: String },
     RemoveMember { path: String, id: String },
 }

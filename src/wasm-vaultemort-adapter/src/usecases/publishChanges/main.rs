@@ -39,8 +39,8 @@ fn to_operations(changes: Vec<ChangeOperation>) -> Vec<Operation> {
     for change in changes {
         let operation = match change {
             ChangeOperation::Set { path, value } => Operation::Set(path, value),
-            ChangeOperation::SetLabel { id, label } => Operation::SetLabel(id, label),
-            ChangeOperation::RemoveLabel { id } => Operation::RemoveLabel(id),
+            ChangeOperation::SetMetadata { key, value } => Operation::SetMetadata(key, value),
+            ChangeOperation::RemoveMetadata { key } => Operation::RemoveMetadata(key),
             ChangeOperation::Delete { path } => Operation::Delete(path),
             ChangeOperation::AddMember { path, id } => Operation::AddMember(path, id),
             ChangeOperation::RemoveMember { path, id } => Operation::RemoveMember(path, id),

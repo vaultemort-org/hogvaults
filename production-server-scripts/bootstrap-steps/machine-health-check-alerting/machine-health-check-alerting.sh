@@ -15,7 +15,7 @@ main() {
     -log-level=warn \
     -tag="region=$FLY_REGION" \
     -tag="service=$FLY_PROCESS_GROUP" \
-    -event-handler="member-failed,member-join,member-leave,member-update,user:machine-alert-sent=bash ./production-server-scripts/bootstrap-steps/machine-health-check-alerting/handle-events.sh >> /proc/$$/fd/1 2>&1"'
+    -event-handler="member-failed,member-join,member-leave,member-update,user:machine-alert-sent,user:machine-alert-muted=bash ./production-server-scripts/bootstrap-steps/machine-health-check-alerting/handle-events.sh >> /proc/$$/fd/1 2>&1"'
   start_service --vip machine-disk-check 'bash ./production-server-scripts/bootstrap-steps/machine-health-check-alerting/check-disk.sh'
   start_service --vip machine-memory-check 'bash ./production-server-scripts/bootstrap-steps/machine-health-check-alerting/check-memory.sh'
 }

@@ -1,15 +1,21 @@
 #!/bin/bash
 set -euo pipefail
 
+MACHINE_FAILURE_MAX_ALERTS=${MACHINE_FAILURE_MAX_ALERTS:-3}
+MACHINE_FAILURE_MUTE_SECONDS=${MACHINE_FAILURE_MUTE_SECONDS:-600}
+
 SENT_ALERTS=/dev/shm/serf-sent-alerts
-mkdir -p "$SENT_ALERTS"
+MACHINE_FAILURE_ALERTS=/dev/shm/serf-machine-failure-alerts
+
+mkdir -p "$SENT_ALERTS" "$MACHINE_FAILURE_ALERTS"
 
 main() {
   if [[ $SERF_EVENT == member-failed ]]; then handle_member_failed_event; fi
   if [[ $SERF_EVENT == member-join ]]; then handle_member_join_event; fi
   if [[ $SERF_EVENT == member-leave ]]; then handle_member_leave_event; fi
   if [[ $SERF_EVENT == member-update ]]; then handle_member_update_event; fi
-  if [[ $SERF_EVENT == user ]]; then handle_alert_sent_event; fi
+  if [[ $SERF_EVENT == user && $SERF_USER_EVENT == machine-alert-sent ]]; then handle_alert_sent_event; fi
+  if [[ $SERF_EVENT == user && $SERF_USER_EVENT == machine-alert-muted ]]; then handle_alert_muted_event; fi
 }
 
 #
@@ -64,19 +70,37 @@ handle_member_update_event() {
 }
 
 handle_alert_sent_event() {
-  local alert
+  local alert timestamp is_muted
 
   read -r alert
+  timestamp=$EPOCHSECONDS
 
   echo "alert marked as sent: $alert"
   touch "$SENT_ALERTS/$alert"
+
+  is_muted=$(is_machine_failure_muted "$alert")
+  # Tag alerts are $node.$tag=ts; machine failure alerts are just $node.
+  if [[ $alert != *=* && $is_muted == false ]]; then
+    echo "$timestamp" >> "$MACHINE_FAILURE_ALERTS/$alert"
+  fi
+}
+
+handle_alert_muted_event() {
+  local payload node muted_until
+
+  read -r payload
+  IFS='=' read -r node muted_until <<< "$payload"
+
+  echo "machine failure alerts muted until $muted_until: $node"
+  echo "$muted_until" > "$MACHINE_FAILURE_ALERTS/$node.muted"
+  rm -f "$MACHINE_FAILURE_ALERTS/$node"
 }
 
 #
 # support
 alert_machine_failure() {
   local node=$1
-  local delay failed_member
+  local delay failed_member is_muted recent_failures kind timestamp muted_until
 
   # Wait past one Serf push/pull sync (30s default) so a delayed graceful leave can arrive.
   delay=$((15 * $(position_in_alive_nodes) + 35))
@@ -94,8 +118,28 @@ alert_machine_failure() {
     return
   fi
 
-  send_slack_alert "$node" machine-failure
+  is_muted=$(is_machine_failure_muted "$node")
+  if [[ $is_muted == true ]]; then
+    echo "alert skipped, machine failure alerts muted: $node"
+    mark_alert_sent "$node"
+    return
+  fi
+
+  kind=machine-failure
+  recent_failures=$(recent_machine_failure_alerts "$node")
+  if [[ $recent_failures -ge $MACHINE_FAILURE_MAX_ALERTS ]]; then
+    kind=machine-failure-muted
+  fi
+
+  send_slack_alert "$node" "$kind"
   echo "alert sent to Slack: $node"
+
+  if [[ $kind == machine-failure-muted ]]; then
+    timestamp=$EPOCHSECONDS
+    muted_until=$((timestamp + MACHINE_FAILURE_MUTE_SECONDS))
+    serf event -coalesce=false machine-alert-muted "$node=$muted_until" > /dev/null
+  fi
+
   mark_alert_sent "$node"
 }
 
@@ -123,6 +167,42 @@ mark_alert_sent() {
   serf event -coalesce=false machine-alert-sent "$alert" > /dev/null
 }
 
+is_machine_failure_muted() {
+  local node=$1 mute_file muted_until timestamp is_muted
+
+  mute_file="$MACHINE_FAILURE_ALERTS/$node.muted"
+  if [[ ! -f $mute_file ]]; then
+    echo false
+    return
+  fi
+
+  read -r muted_until < "$mute_file"
+  timestamp=$EPOCHSECONDS
+
+  is_muted=false
+  if [[ $timestamp -lt $muted_until ]]; then
+    is_muted=true
+  fi
+
+  echo "$is_muted"
+}
+
+recent_machine_failure_alerts() {
+  local node=$1 history_file timestamp cutoff count
+
+  history_file="$MACHINE_FAILURE_ALERTS/$node"
+  if [[ ! -f $history_file ]]; then
+    echo 0
+    return
+  fi
+
+  timestamp=$EPOCHSECONDS
+  cutoff=$((timestamp - MACHINE_FAILURE_MUTE_SECONDS))
+  count=$(awk -v cutoff="$cutoff" '$1 >= cutoff { count++ } END { print count + 0 }' "$history_file")
+
+  echo "$count"
+}
+
 position_in_alive_nodes() {
   local position
 
@@ -139,6 +219,10 @@ send_slack_alert() {
     machine-failure)
       title="Machine failure detected"
       text="The machine was reported unreachable."
+      ;;
+    machine-failure-muted)
+      title="Too many machine failure alerts"
+      text="The machine failed more than $MACHINE_FAILURE_MAX_ALERTS times in the last ${MACHINE_FAILURE_MUTE_SECONDS}s. Pausing failure alerts for ${MACHINE_FAILURE_MUTE_SECONDS}s."
       ;;
     oom)
       title="Out-of-memory event detected"

@@ -43,7 +43,7 @@ handle_member_update_event() {
   while IFS=$'\t' read -r node _address tags; do
     for tag in ${tags//,/ }; do
       case $tag in
-        oom=* | root-disk=* | volume-disk=* | volume-disk-critical=*) ;;
+        oom=* | memory=* | memory-critical=* | root-disk=* | volume-disk=* | volume-disk-critical=*) ;;
         *) continue ;;
       esac
 
@@ -101,6 +101,14 @@ send_slack_alert() {
     oom)
       title="Out-of-memory event detected"
       text="The machine ran out of memory."
+      ;;
+    memory)
+      title="Machine memory usage high"
+      text="The machine's memory usage stayed at least 85%."
+      ;;
+    memory-critical)
+      title="Machine memory usage critically high"
+      text="The machine's memory usage spiked to at least 92%."
       ;;
     root-disk)
       title="Machine disk space low"

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { shortId, splitSecretPath, type SecretRowState } from "./api";
+import { readersForPath, shortId, splitSecretPath, type SecretRowState } from "./api";
 import { positionRowTooltip } from "./rowTooltip";
 import { TrashIcon } from "./TrashIcon";
 
@@ -7,12 +7,13 @@ type SecretsViewProps = {
   isAdmin: boolean;
   secrets: Record<string, string>;
   secretStates: Record<string, SecretRowState>;
+  notes: Record<string, string>;
   members: Record<string, string[]>;
   labels: Record<string, string>;
   search: string;
   onSearchChange: (value: string) => void;
   onOpenCreate: (prefillPath?: string) => void;
-  onQueueEdit: (path: string, value: string) => void;
+  onOpenEdit: (path: string) => void;
   onQueueDelete: (path: string) => void;
   onCopy: (label: string, text: string) => void;
 };
@@ -21,6 +22,7 @@ type SecretEntry = {
   fullPath: string;
   name: string;
   value: string;
+  note: string;
   state: SecretRowState;
 };
 
@@ -28,18 +30,18 @@ export function SecretsView({
   isAdmin,
   secrets,
   secretStates,
+  notes,
   members,
   labels,
   search,
   onSearchChange,
   onOpenCreate,
-  onQueueEdit,
+  onOpenEdit,
   onQueueDelete,
   onCopy,
 }: SecretsViewProps) {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [revealed, setRevealed] = useState<Record<string, boolean>>({});
-  const [edit, setEdit] = useState<{ path: string; value: string | null; visible: boolean } | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -67,7 +69,11 @@ export function SecretsView({
     const map = new Map<string, SecretEntry[]>();
 
     for (const fullPath of Object.keys(secrets).sort()) {
-      const matches = !query || fullPath.toLowerCase().includes(query);
+      const note = notes[fullPath] ?? "";
+      const matches =
+        !query ||
+        fullPath.toLowerCase().includes(query) ||
+        note.toLowerCase().includes(query);
       if (!matches) {
         continue;
       }
@@ -77,6 +83,7 @@ export function SecretsView({
         fullPath,
         name,
         value: secrets[fullPath],
+        note,
         state: secretStates[fullPath] ?? "unchanged",
       };
 
@@ -89,29 +96,17 @@ export function SecretsView({
     }
 
     return Array.from(map.entries()).sort(([a], [b]) => a.localeCompare(b));
-  }, [secrets, secretStates, search]);
+  }, [secrets, secretStates, notes, search]);
 
   const readersByPath = useMemo(() => {
     const readers = new Map<string, string[]>();
     for (const [path] of groups) {
-      const ids = new Set<string>();
-      for (const [grant, nodes] of Object.entries(members)) {
-        if (path.startsWith(grant)) {
-          for (const id of nodes) ids.add(id);
-        }
-      }
-      readers.set(path, Array.from(ids));
+      readers.set(path, readersForPath(path, members));
     }
     return readers;
   }, [groups, members]);
 
   const totalCount = Object.keys(secrets).length;
-
-  function submitEdit() {
-    if (!edit || edit.value === null) return;
-    onQueueEdit(edit.path, edit.value);
-    setEdit(null);
-  }
 
   return (
     <section className="panel-stack" aria-label="Secrets">
@@ -125,7 +120,7 @@ export function SecretsView({
             ref={searchInputRef}
             className="search-input"
             aria-label="Search secrets"
-            placeholder="Search secrets or paths…"
+            placeholder="Search secrets, paths, or notes…"
             value={search}
             onChange={(event) => onSearchChange(event.target.value)}
           />
@@ -166,7 +161,7 @@ export function SecretsView({
       ) : groups.length === 0 ? (
         <div className="empty-card">
           <h2>No matching secrets</h2>
-          <p className="muted">Try a different path or key name.</p>
+          <p className="muted">Try a different path, key name, or note.</p>
         </div>
       ) : (
         <div className="group-list">
@@ -208,81 +203,59 @@ export function SecretsView({
                 {!isCollapsed && (
                   <div className="secret-table">
                     {entries.map((entry) => {
-                      const draft = edit?.path === entry.fullPath ? edit : null;
-                      const isRevealed = draft ? draft.visible : Boolean(revealed[entry.fullPath]);
-                      const editFormId = `edit-${entry.fullPath}`;
+                      const isRevealed = Boolean(revealed[entry.fullPath]);
 
                       return (
                         <div
                           key={entry.fullPath}
                           className={`secret-item state-${entry.state}`}
                         >
-                          <div className="secret-key-col">
-                            <code className="secret-name">{entry.name}</code>
-                            <span className="secret-access" onMouseEnter={positionRowTooltip} onFocus={positionRowTooltip}>
-                              <button
-                                type="button"
-                                className="access-count"
-                                aria-label={`${readers.length} Nodes with Access to ${entry.fullPath}`}
-                                aria-describedby={`access-${entry.fullPath}`}
-                              >
-                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                  <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-                                  <circle cx="9" cy="7" r="4" />
-                                  <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
-                                  <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-                                </svg>
-                                {readers.length}
-                              </button>
-                              <span className="row-tooltip" id={`access-${entry.fullPath}`} role="tooltip">
-                                <strong>Current access</strong>
-                                {readers.map((id) => (
-                                  <span key={id} title={id}>
-                                    {labels[id] && `${labels[id]} · `}<code>{shortId(id)}</code>
-                                  </span>
-                                ))}
+                          <div className="secret-key-stack">
+                            <div className="secret-key-col">
+                              <code className="secret-name">{entry.name}</code>
+                              <span className="secret-access" onMouseEnter={positionRowTooltip} onFocus={positionRowTooltip}>
+                                <button
+                                  type="button"
+                                  className="access-count"
+                                  aria-label={`${readers.length} Nodes with Access to ${entry.fullPath}`}
+                                  aria-describedby={`access-${entry.fullPath}`}
+                                >
+                                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                    <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+                                    <circle cx="9" cy="7" r="4" />
+                                    <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+                                    <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+                                  </svg>
+                                  {readers.length}
+                                </button>
+                                <span className="row-tooltip" id={`access-${entry.fullPath}`} role="tooltip">
+                                  <strong>Current access</strong>
+                                  {readers.map((id) => (
+                                    <span key={id} title={id}>
+                                      {labels[id] && `${labels[id]} · `}<code>{shortId(id)}</code>
+                                    </span>
+                                  ))}
+                                </span>
                               </span>
-                            </span>
-                            {entry.state === "added" && (
-                              <span className="state-tag tag-added">NEW</span>
-                            )}
-                            {entry.state === "modified" && (
-                              <span className="state-tag tag-modified">MOD</span>
-                            )}
-                            {entry.state === "deleted" && (
-                              <span className="state-tag tag-deleted">DEL</span>
+                              {entry.state === "added" && (
+                                <span className="state-tag tag-added">NEW</span>
+                              )}
+                              {entry.state === "modified" && (
+                                <span className="state-tag tag-modified">MOD</span>
+                              )}
+                              {entry.state === "deleted" && (
+                                <span className="state-tag tag-deleted">DEL</span>
+                              )}
+                            </div>
+                            {entry.note && (
+                              <span className="secret-note" title={entry.note}>
+                                {entry.note}
+                              </span>
                             )}
                           </div>
 
                           <div className="secret-value-col">
-                            {draft ? (
-                              <form
-                                id={editFormId}
-                                className="inline-edit-form"
-                                onSubmit={(event) => {
-                                  event.preventDefault();
-                                  submitEdit();
-                                }}
-                              >
-                                <input
-                                  autoFocus
-                                  type={isRevealed ? "text" : "password"}
-                                  aria-label={`Edit Value for ${entry.fullPath}`}
-                                  placeholder="Enter a replacement value"
-                                  autoComplete="off"
-                                  spellCheck={false}
-                                  value={draft.value ?? ""}
-                                  onChange={(event) =>
-                                    setEdit({ ...draft, value: event.target.value.replace(/[\r\n]/g, "") })
-                                  }
-                                  onKeyDown={(event) => {
-                                    if (event.key === "Escape") {
-                                      setEdit(null);
-                                    }
-                                  }}
-                                />
-                              </form>
-                            ) : isRevealed ? (
+                            {isRevealed ? (
                               <code className="secret-plaintext">{entry.value}</code>
                             ) : (
                               <span className="secret-masked" aria-label="Hidden secret value">
@@ -292,34 +265,6 @@ export function SecretsView({
                           </div>
 
                           <div className="secret-actions">
-                            {draft && (
-                              <>
-                                <button
-                                  type="submit"
-                                  form={editFormId}
-                                  disabled={draft.value === null}
-                                  className="icon-btn icon-confirm"
-                                  title="Queue Change"
-                                  aria-label={`Queue Change for ${entry.fullPath}`}
-                                >
-                                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                    <path d="M20 6 9 17l-5-5" />
-                                  </svg>
-                                </button>
-                                <button
-                                  type="button"
-                                  className="icon-btn"
-                                  title="Cancel Editing"
-                                  aria-label={`Cancel Editing ${entry.fullPath}`}
-                                  onClick={() => setEdit(null)}
-                                >
-                                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                    <path d="M18 6 6 18" />
-                                    <path d="m6 6 12 12" />
-                                  </svg>
-                                </button>
-                              </>
-                            )}
                             <button
                               type="button"
                               className="icon-btn"
@@ -330,13 +275,6 @@ export function SecretsView({
                                   : `Reveal ${entry.fullPath}`
                               }
                               onClick={() => {
-                                if (draft) {
-                                  if (draft.visible) {
-                                    setRevealed((prev) => ({ ...prev, [entry.fullPath]: false }));
-                                  }
-                                  setEdit({ ...draft, visible: !draft.visible });
-                                  return;
-                                }
                                 setRevealed((prev) => ({
                                   ...prev,
                                   [entry.fullPath]: !prev[entry.fullPath],
@@ -356,35 +294,31 @@ export function SecretsView({
                                 </svg>
                               )}
                             </button>
-                            {!draft && (
-                              <>
-                                <button
-                                  type="button"
-                                  className="icon-btn icon-copy"
-                                  title="Copy Value"
-                                  aria-label={`Copy ${entry.fullPath}`}
-                                  onClick={() => onCopy(entry.name, entry.value)}
-                                >
-                                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
-                                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-                                  </svg>
-                                </button>
-                                {isAdmin && (
-                                  <button
-                                    type="button"
-                                    className="icon-btn icon-edit"
-                                    title="Edit Value"
-                                    aria-label={`Edit ${entry.fullPath}`}
-                                    onClick={() => setEdit({ path: entry.fullPath, value: null, visible: true })}
-                                  >
-                                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                      <path d="M12 20h9" />
-                                      <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z" />
-                                    </svg>
-                                  </button>
-                                )}
-                              </>
+                            <button
+                              type="button"
+                              className="icon-btn icon-copy"
+                              title="Copy Value"
+                              aria-label={`Copy ${entry.fullPath}`}
+                              onClick={() => onCopy(entry.name, entry.value)}
+                            >
+                              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                              </svg>
+                            </button>
+                            {isAdmin && (
+                              <button
+                                type="button"
+                                className="icon-btn icon-edit"
+                                title="Edit Secret & Metadata"
+                                aria-label={`Edit ${entry.fullPath}`}
+                                onClick={() => onOpenEdit(entry.fullPath)}
+                              >
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                  <path d="M12 20h9" />
+                                  <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                                </svg>
+                              </button>
                             )}
                             {isAdmin && (
                               <button

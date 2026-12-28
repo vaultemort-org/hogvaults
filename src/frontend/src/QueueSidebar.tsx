@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
-import { shortId, splitSecretPath, type QueuedChange } from "./api";
+import { parseMetadataKey, shortId, splitSecretPath, type QueuedChange } from "./api";
 
 const BLOCK_HEIGHT = 64;
 const BLOCK_GAP = 8;
@@ -97,13 +97,67 @@ export function describeChange(item: QueuedChange, labels: Record<string, string
     };
   }
 
-  if (item.type === "set_label" || item.type === "remove_label") {
-    const title = item.type === "set_label" ? `Label: ${item.label}` : "Remove label";
+  if (item.type === "set_metadata" || item.type === "remove_metadata") {
+    const isRemove = item.type === "remove_metadata";
+    let badge = "~";
+    if (isRemove) {
+      badge = "−";
+    }
+
+    const parsed = parseMetadataKey(item.key);
+    if (parsed.kind === "member_label") {
+      let title = "Remove label";
+      if (item.type === "set_metadata") {
+        title = `Label: ${item.value}`;
+      }
+
+      return {
+        badge,
+        title,
+        subtitle: shortId(parsed.id),
+        fullTitle: `${title} → ${parsed.id}`,
+      };
+    }
+
+    if (parsed.kind === "member_field") {
+      let title = `Remove ${parsed.field}`;
+      if (item.type === "set_metadata") {
+        title = `Metadata: ${parsed.field}`;
+      }
+
+      return {
+        badge,
+        title,
+        subtitle: shortId(parsed.id),
+        fullTitle: `${title} → ${parsed.id}`,
+      };
+    }
+
+    if (parsed.kind === "secret_field") {
+      const { directoryPath, name } = splitSecretPath(parsed.path);
+      let title = `Remove ${parsed.field}: ${name}`;
+      if (item.type === "set_metadata") {
+        title = `${parsed.field[0].toUpperCase()}${parsed.field.slice(1)}: ${name}`;
+      }
+
+      return {
+        badge,
+        title,
+        subtitle: middleEllipsis(directoryPath, 28),
+        fullTitle: `${title} (${parsed.path})`,
+      };
+    }
+
+    let title = "Remove metadata";
+    if (item.type === "set_metadata") {
+      title = "Set metadata";
+    }
+
     return {
-      badge: item.type === "remove_label" ? "−" : "~",
+      badge,
       title,
-      subtitle: shortId(item.id),
-      fullTitle: `${title} → ${item.id}`,
+      subtitle: middleEllipsis(item.key, 28),
+      fullTitle: `${title}: ${item.key}`,
     };
   }
 

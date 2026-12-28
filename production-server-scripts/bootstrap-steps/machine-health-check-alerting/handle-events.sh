@@ -16,14 +16,16 @@ main() {
 # event handlers
 handle_member_failed_event() {
   local node _address _tags
+
   while IFS=$'\t' read -r node _address _tags; do
     echo "node failed: $node"
-    alert_unless_sent "$node" "$node" machine-failure &
+    alert_machine_failure "$node" &
   done
 }
 
 handle_member_join_event() {
   local node _address _tags
+
   while IFS=$'\t' read -r node _address _tags; do
     echo "node joined: $node"
     rm -f "$SENT_ALERTS/$node"
@@ -32,6 +34,7 @@ handle_member_join_event() {
 
 handle_member_leave_event() {
   local node _address _tags
+
   while IFS=$'\t' read -r node _address _tags; do
     echo "node left: $node"
   done
@@ -39,7 +42,8 @@ handle_member_leave_event() {
 
 # Every tag change resends all of a node's tags, so only tags set in the last 5 minutes are alerted.
 handle_member_update_event() {
-  local node _address tags tag
+  local node _address tags tag tag_name tag_timestamp timestamp tag_age
+
   while IFS=$'\t' read -r node _address tags; do
     for tag in ${tags//,/ }; do
       case $tag in
@@ -47,25 +51,58 @@ handle_member_update_event() {
         *) continue ;;
       esac
 
-      if (( $(date +%s) - ${tag#*=} < 300 )); then alert_unless_sent "$node.$tag" "$node" "${tag%%=*}" & fi
+      tag_name=${tag%%=*}
+      tag_timestamp=${tag#*=}
+      timestamp=$EPOCHSECONDS
+      tag_age=$((timestamp - tag_timestamp))
+
+      if [[ $tag_age -lt 300 ]]; then
+        alert_tag "$node.$tag" "$node" "$tag_name" &
+      fi
     done
   done
 }
 
 handle_alert_sent_event() {
   local alert
+
   read -r alert
+
   echo "alert marked as sent: $alert"
   touch "$SENT_ALERTS/$alert"
 }
 
 #
 # support
-alert_unless_sent() {
-  local alert=$1 node=$2 kind=$3 delay
-  delay=$((15 * $(position_in_alive_nodes)))
+alert_machine_failure() {
+  local node=$1
+  local delay failed_member
+
   # Wait past one Serf push/pull sync (30s default) so a delayed graceful leave can arrive.
-  if [[ $kind == machine-failure ]]; then delay=$((delay + 35)); fi
+  delay=$((15 * $(position_in_alive_nodes) + 35))
+  echo "alerting in ${delay}s: $node"
+  sleep "$delay"
+
+  if [[ -f $SENT_ALERTS/$node ]]; then
+    echo "alert skipped, already sent: $node"
+    return
+  fi
+
+  failed_member=$(serf members -status=failed -name="$node")
+  if [[ -z $failed_member ]]; then
+    echo "alert skipped, node no longer failed: $node"
+    return
+  fi
+
+  send_slack_alert "$node" machine-failure
+  echo "alert sent to Slack: $node"
+  mark_alert_sent "$node"
+}
+
+alert_tag() {
+  local alert=$1 node=$2 kind=$3 delay
+
+  delay=$((15 * $(position_in_alive_nodes)))
   echo "alerting in ${delay}s: $alert"
   sleep "$delay"
 
@@ -74,19 +111,24 @@ alert_unless_sent() {
     return
   fi
 
-  if [[ $kind == machine-failure && -z $(serf members -status=failed -name="$node") ]]; then
-    echo "alert skipped, node no longer failed: $alert"
-    return
-  fi
-
   send_slack_alert "$node" "$kind"
-  touch "$SENT_ALERTS/$alert"
   echo "alert sent to Slack: $alert"
+  mark_alert_sent "$alert"
+}
+
+mark_alert_sent() {
+  local alert=$1
+
+  touch "$SENT_ALERTS/$alert"
   serf event -coalesce=false machine-alert-sent "$alert" > /dev/null
 }
 
 position_in_alive_nodes() {
-  serf members -status=alive | sort | awk -v self="$SERF_SELF_NAME" '$1 == self { print NR - 1 }'
+  local position
+
+  position=$(serf members -status=alive | sort | awk -v self="$SERF_SELF_NAME" '$1 == self { print NR - 1 }')
+
+  echo "$position"
 }
 
 send_slack_alert() {

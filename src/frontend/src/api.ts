@@ -189,13 +189,23 @@ export function memberMetadataEntries(
   return entries;
 }
 
-export function readersForPath(path: string, members: Record<string, string[]>): string[] {
+export function readersForPath(
+  path: string,
+  members: Record<string, string[]>,
+  memberStates?: Record<string, MemberRowState>,
+): string[] {
   const ids = new Set<string>();
   for (const [grant, nodes] of Object.entries(members)) {
-    if (path.startsWith(grant)) {
-      for (const id of nodes) {
-        ids.add(id);
+    if (!path.startsWith(grant)) {
+      continue;
+    }
+
+    for (const id of nodes) {
+      if (memberStates?.[`${grant}::${id}`] === "removed") {
+        continue;
       }
+
+      ids.add(id);
     }
   }
 

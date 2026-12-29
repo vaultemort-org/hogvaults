@@ -864,21 +864,23 @@ function HogvaultsApp() {
       return;
     }
 
-    const nextValue = secretValue.replace(/[\r\n]/g, "");
     const currentValue = effective.secrets[path] ?? "";
-    if (nextValue !== currentValue) {
-      const existsInVault = Boolean(vault && Object.prototype.hasOwnProperty.call(vault.secrets, path));
-      let color: "add" | "update" = "add";
-      if (existsInVault) {
-        color = "update";
-      }
+    if (secretValue !== currentValue) {
+      const nextValue = secretValue.replace(/[\r\n]/g, "");
+      if (nextValue !== currentValue) {
+        const existsInVault = Boolean(vault && Object.prototype.hasOwnProperty.call(vault.secrets, path));
+        let color: "add" | "update" = "add";
+        if (existsInVault) {
+          color = "update";
+        }
 
-      enqueue({
-        type: "set",
-        color,
-        path,
-        value: nextValue,
-      });
+        enqueue({
+          type: "set",
+          color,
+          path,
+          value: nextValue,
+        });
+      }
     }
 
     const currentNote = (effective.secretNotes[path] ?? "").trim();
@@ -1006,7 +1008,11 @@ function HogvaultsApp() {
 
     let otherGrants = 0;
     for (const [grantPath, ids] of Object.entries(effective.members)) {
-      if (grantPath !== path && ids.includes(id)) {
+      if (
+        grantPath !== path
+        && ids.includes(id)
+        && effective.memberStates[`${grantPath}::${id}`] !== "removed"
+      ) {
         otherGrants += 1;
       }
     }
@@ -1224,7 +1230,7 @@ function HogvaultsApp() {
     activeSecretPreviewPath = editingSecretPath;
   }
 
-  const secretPreviewReaders = readersForPath(activeSecretPreviewPath, effective.members);
+  const secretPreviewReaders = readersForPath(activeSecretPreviewPath, effective.members, effective.memberStates);
   const secretPreviewHasNonAdmin = Boolean(
     vault && secretPreviewReaders.some((id) => !vault.admin_ids.includes(id)),
   );
@@ -1232,7 +1238,11 @@ function HogvaultsApp() {
   const revokeMemberMetadata = memberMetadataEntries(effective.metadata, revokeMemberId);
   let revokeOtherGrantCount = 0;
   for (const [grantPath, ids] of Object.entries(effective.members)) {
-    if (grantPath !== revokePath && ids.includes(revokeMemberId)) {
+    if (
+      grantPath !== revokePath
+      && ids.includes(revokeMemberId)
+      && effective.memberStates[`${grantPath}::${revokeMemberId}`] !== "removed"
+    ) {
       revokeOtherGrantCount += 1;
     }
   }

@@ -20,7 +20,7 @@ type MembersViewProps = {
   onCheckNodeStatuses: () => void;
   onOpenGenerate: () => void;
   onOpenGrant: (prefillPath?: string, prefillMemberId?: string) => void;
-  onQueueRevoke: (path: string, id: string) => void;
+  onOpenRevoke: (path: string, id: string) => void;
   onQueueLabel: (id: string, label: string) => void;
   onCreateNode: (id: string) => void;
   onRemoveNode: (id: string) => void;
@@ -44,7 +44,7 @@ export function MembersView({
   onCheckNodeStatuses,
   onOpenGenerate,
   onOpenGrant,
-  onQueueRevoke,
+  onOpenRevoke,
   onQueueLabel,
   onCreateNode,
   onRemoveNode,
@@ -590,7 +590,7 @@ export function MembersView({
                       <button
                         type="button"
                         className="small-btn danger-outline member-action-btn"
-                        onClick={() => onQueueRevoke(path, id)}
+                        onClick={() => onOpenRevoke(path, id)}
                       >
                         Revoke
                       </button>,

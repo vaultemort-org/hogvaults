@@ -9,8 +9,8 @@ use vaultemort::{
         export_vault::{self, export_vault_usecase},
         generate_member_id::{self, generate_member_id_usecase},
         list_admins::{self, list_admins_usecase},
-        list_labels::{self, list_labels_usecase},
         list_members::{self, list_members_usecase},
+        list_metadata::{self, list_metadata_usecase},
         list_secrets::{self, list_secrets_usecase},
         publish_vault::{self, Operation, Publication, publish_vault_usecase},
         sync_vault::{self, sync_vault_usecase},
@@ -33,7 +33,7 @@ pub struct VaultData {
     pub version: u64,
     pub secrets: BTreeMap<String, String>,
     pub members: BTreeMap<String, Vec<String>>,
-    pub labels: BTreeMap<String, String>,
+    pub metadata: BTreeMap<String, String>,
     pub encrypted_vault: String,
 }
 

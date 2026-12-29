@@ -22,7 +22,7 @@ pub async fn read_active_vault_usecase(raw_params: RawParams) -> UsecaseResult {
         version: data.version,
         secrets: data.secrets,
         members: data.members,
-        labels: data.labels,
+        metadata: data.metadata,
         encrypted_vault: data.encrypted_vault,
     })
 }

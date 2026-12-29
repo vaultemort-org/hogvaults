@@ -12,6 +12,8 @@ import initWasm, {
 } from "./wasm/hogvaults_wasm";
 import { features } from "./features";
 
+export const MAX_METADATA_VALUE_BYTES = 16384;
+
 export type VaultData = {
   session_member_id: string;
   root_id: string;
@@ -22,7 +24,7 @@ export type VaultData = {
   version: number;
   secrets: Record<string, string>;
   members: Record<string, string[]>;
-  labels: Record<string, string>;
+  metadata: Record<string, string>;
   encrypted_vault: string;
   persistent_node_ids: string[];
 };
@@ -43,13 +45,25 @@ export type GenerateMemberOptions = {
   peerWithPersistentNodes: boolean;
 };
 
+export type MetadataEntry = {
+  key: string;
+  field: string;
+  value: string;
+};
+
+export type ParsedMetadataKey =
+  | { kind: "member_label"; id: string }
+  | { kind: "member_field"; id: string; field: string }
+  | { kind: "secret_field"; path: string; field: string }
+  | { kind: "generic" };
+
 export type QueuedChange = QueuedChangeInput & { uid: string };
 
 export type QueuedChangeInput =
   | { type: "set"; color: "add" | "update"; path: string; value: string }
   | { type: "delete"; color: "remove"; path: string }
-  | { type: "set_label"; color: "update"; id: string; label: string }
-  | { type: "remove_label"; color: "update"; id: string }
+  | { type: "set_metadata"; color: "add" | "update"; key: string; value: string }
+  | { type: "remove_metadata"; color: "remove"; key: string }
   | { type: "add_member"; color: "add"; path: string; id: string }
   | { type: "remove_member"; color: "remove"; path: string; id: string };
 
@@ -63,7 +77,9 @@ export type NodeStatus = {
 };
 
 export type EffectiveVault = {
+  metadata: Record<string, string>;
   labels: Record<string, string>;
+  secretNotes: Record<string, string>;
   secrets: Record<string, string>;
   secretStates: Record<string, SecretRowState>;
   members: Record<string, string[]>;
@@ -86,6 +102,118 @@ export function errorMessage(error: unknown, fallback: string): string {
     return error.message;
   }
   return fallback;
+}
+
+export function memberLabelKey(id: string): string {
+  return `member:${id}:label`;
+}
+
+export function secretNoteKey(path: string): string {
+  return `secret:${path}:note`;
+}
+
+export function parseMetadataKey(key: string): ParsedMetadataKey {
+  if (key.startsWith("member:")) {
+    const remainder = key.slice("member:".length);
+    const separator = remainder.indexOf(":");
+    if (separator > 0) {
+      const id = remainder.slice(0, separator);
+      const field = remainder.slice(separator + 1);
+      if (field === "label") {
+        return { kind: "member_label", id };
+      }
+
+      if (field) {
+        return { kind: "member_field", id, field };
+      }
+    }
+  }
+
+  if (key.startsWith("secret:")) {
+    const remainder = key.slice("secret:".length);
+    const separator = remainder.indexOf(":");
+    if (separator > 0) {
+      const path = remainder.slice(0, separator);
+      const field = remainder.slice(separator + 1);
+      if (field) {
+        return { kind: "secret_field", path, field };
+      }
+    }
+  }
+
+  return { kind: "generic" };
+}
+
+export function extractMemberLabels(metadata: Record<string, string>): Record<string, string> {
+  const labels: Record<string, string> = {};
+  for (const [key, value] of Object.entries(metadata)) {
+    const parsed = parseMetadataKey(key);
+    if (parsed.kind === "member_label") {
+      labels[parsed.id] = value;
+    }
+  }
+
+  return labels;
+}
+
+export function extractSecretNotes(metadata: Record<string, string>): Record<string, string> {
+  const notes: Record<string, string> = {};
+  for (const [key, value] of Object.entries(metadata)) {
+    const parsed = parseMetadataKey(key);
+    if (parsed.kind === "secret_field" && parsed.field === "note") {
+      notes[parsed.path] = value;
+    }
+  }
+
+  return notes;
+}
+
+export function memberMetadataEntries(
+  metadata: Record<string, string>,
+  id: string,
+): MetadataEntry[] {
+  const entries: MetadataEntry[] = [];
+
+  for (const key of Object.keys(metadata).sort()) {
+    const parsed = parseMetadataKey(key);
+    if (parsed.kind === "member_label" && parsed.id === id) {
+      entries.push({ key, field: "label", value: metadata[key] });
+      continue;
+    }
+
+    if (parsed.kind === "member_field" && parsed.id === id) {
+      entries.push({ key, field: parsed.field, value: metadata[key] });
+    }
+  }
+
+  return entries;
+}
+
+export function readersForPath(
+  path: string,
+  members: Record<string, string[]>,
+  memberStates?: Record<string, MemberRowState>,
+): string[] {
+  const ids = new Set<string>();
+  for (const [grant, nodes] of Object.entries(members)) {
+    if (!path.startsWith(grant)) {
+      continue;
+    }
+
+    for (const id of nodes) {
+      if (memberStates?.[`${grant}::${id}`] === "removed") {
+        continue;
+      }
+
+      ids.add(id);
+    }
+  }
+
+  return Array.from(ids).sort();
+}
+
+export function utf8ByteLength(text: string): number {
+  return new TextEncoder().encode(text).length;
 }
 
 let wasmInitPromise: Promise<unknown> | null = null;
@@ -318,8 +446,12 @@ export async function publishChanges(
   await ensureWasm();
 
   const operations = queue.map((item) => {
-    if (item.type === "set_label") return { type: item.type, id: item.id, label: item.label };
-    if (item.type === "remove_label") return { type: item.type, id: item.id };
+    if (item.type === "set_metadata") {
+      return { type: "set_metadata", key: item.key, value: item.value };
+    }
+    if (item.type === "remove_metadata") {
+      return { type: "remove_metadata", key: item.key };
+    }
     if (item.type === "set") {
       return { type: "set", path: item.path, value: item.value };
     }
@@ -493,10 +625,10 @@ export function formatTimestamp(seconds: number): string {
 export function replayQueue(
   baseSecrets: Record<string, string>,
   baseMembers: Record<string, string[]>,
-  baseLabels: Record<string, string>,
+  baseMetadata: Record<string, string>,
   queue: QueuedChange[],
 ): EffectiveVault {
-  const labels = { ...baseLabels };
+  const metadata: Record<string, string> = { ...baseMetadata };
   const secrets: Record<string, string> = { ...baseSecrets };
   const secretStates: Record<string, SecretRowState> = {};
 
@@ -518,12 +650,13 @@ export function replayQueue(
   }
 
   for (const item of queue) {
-    if (item.type === "set_label") {
-      labels[item.id] = item.label;
+    if (item.type === "set_metadata") {
+      metadata[item.key] = item.value;
       continue;
     }
-    if (item.type === "remove_label") {
-      delete labels[item.id];
+
+    if (item.type === "remove_metadata") {
+      delete metadata[item.key];
       continue;
     }
 
@@ -546,6 +679,12 @@ export function replayQueue(
       } else {
         delete secrets[item.path];
         delete secretStates[item.path];
+        for (const key of Object.keys(metadata)) {
+          const parsed = parseMetadataKey(key);
+          if (parsed.kind === "secret_field" && parsed.path === item.path) {
+            delete metadata[key];
+          }
+        }
       }
       continue;
     }
@@ -583,6 +722,18 @@ export function replayQueue(
     }
   }
 
+  const allMetadataKeys = new Set([...Object.keys(baseMetadata), ...Object.keys(metadata)]);
+  for (const key of allMetadataKeys) {
+    const parsed = parseMetadataKey(key);
+    if (
+      parsed.kind === "secret_field" &&
+      secretStates[parsed.path] === "unchanged" &&
+      baseMetadata[key] !== metadata[key]
+    ) {
+      secretStates[parsed.path] = "modified";
+    }
+  }
+
   const members: Record<string, string[]> = {};
   for (const [path, set] of memberSets.entries()) {
     if (set.size > 0) {
@@ -590,5 +741,8 @@ export function replayQueue(
     }
   }
 
-  return { secrets, secretStates, members, memberStates, labels };
+  const labels = extractMemberLabels(metadata);
+  const secretNotes = extractSecretNotes(metadata);
+
+  return { metadata, labels, secretNotes, secrets, secretStates, members, memberStates };
 }

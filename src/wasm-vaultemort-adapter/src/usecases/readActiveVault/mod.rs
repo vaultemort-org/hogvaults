@@ -27,7 +27,7 @@ pub struct ActiveVaultSnapshot {
     pub version: u64,
     pub secrets: BTreeMap<String, String>,
     pub members: BTreeMap<String, Vec<String>>,
-    pub labels: BTreeMap<String, String>,
+    pub metadata: BTreeMap<String, String>,
     pub encrypted_vault: String,
 }
 

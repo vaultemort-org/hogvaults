@@ -1,23 +1,31 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import {
+  MAX_METADATA_VALUE_BYTES,
   ApiClientError,
   checkNodesStatus,
   createPersistentNode,
   deletePersistentNode,
   errorMessage,
+  extractMemberLabels,
   generateMember,
   isValidDirectoryPath,
   isValidSecretPath,
   isValidSegment,
+  memberLabelKey,
+  memberMetadataEntries,
+  parseMetadataKey,
   parsePeerIds,
   publishChanges,
   readActiveVault,
+  readersForPath,
   reconnectSessionNode,
   replayQueue,
+  secretNoteKey,
   shortId,
   splitSecretPath,
   startSessionVault,
+  utf8ByteLength,
   stopSessionNode,
   fetchVault,
   formatTimestamp,
@@ -37,7 +45,16 @@ import "./styles.css";
 
 type Tab = "secrets" | "members" | "guides";
 
-type ModalKind = "create-secret" | "generate-member" | "grant-member" | "create-node" | "remove-node" | "approve" | null;
+type ModalKind =
+  | "create-secret"
+  | "edit-secret"
+  | "generate-member"
+  | "grant-member"
+  | "revoke-member"
+  | "create-node"
+  | "remove-node"
+  | "approve"
+  | null;
 type Toast = { id: number; kind: "success" | "error"; message: string; createdAt: number; dismissing?: boolean };
 
 const workspaceTabs: ReadonlyArray<[Tab, string]> = [
@@ -185,9 +202,12 @@ function HogvaultsApp() {
   const [shownModal, setShownModal] = useState<ModalKind>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
 
-  const [createPath, setCreatePath] = useState("/");
-  const [createName, setCreateName] = useState("");
-  const [createValue, setCreateValue] = useState("");
+  const [secretPath, setSecretPath] = useState("/");
+  const [secretName, setSecretName] = useState("");
+  const [secretValue, setSecretValue] = useState("");
+  const [secretNote, setSecretNote] = useState("");
+  const [secretValueVisible, setSecretValueVisible] = useState(true);
+  const [editingSecretPath, setEditingSecretPath] = useState("");
 
   const [genLabel, setGenLabel] = useState("");
   const [genPath, setGenPath] = useState("");
@@ -203,6 +223,9 @@ function HogvaultsApp() {
   const [nodeToRemove, setNodeToRemove] = useState("");
   const [grantPath, setGrantPath] = useState("/");
   const [grantMemberId, setGrantMemberId] = useState("");
+  const [revokePath, setRevokePath] = useState("");
+  const [revokeMemberId, setRevokeMemberId] = useState("");
+  const [revokeMetadataKeys, setRevokeMetadataKeys] = useState<string[]>([]);
 
   const toastSeq = useRef(1);
   const changeSeq = useRef(1);
@@ -310,11 +333,27 @@ function HogvaultsApp() {
     };
   }, [savedConnectionsOpen]);
 
+  const savedLabels = useMemo(() => {
+    if (!vault) {
+      return {};
+    }
+
+    return extractMemberLabels(vault.metadata);
+  }, [vault]);
+
   const effective = useMemo<EffectiveVault>(() => {
     if (!vault) {
-      return { secrets: {}, secretStates: {}, members: {}, memberStates: {}, labels: {} };
+      return {
+        metadata: {},
+        labels: {},
+        secretNotes: {},
+        secrets: {},
+        secretStates: {},
+        members: {},
+        memberStates: {},
+      };
     }
-    return replayQueue(vault.secrets, vault.members, vault.labels, queue);
+    return replayQueue(vault.secrets, vault.members, vault.metadata, queue);
   }, [vault, queue]);
 
   const existingPaths = useMemo(() => {
@@ -733,20 +772,52 @@ function HogvaultsApp() {
   }
 
   function handleRemoveQueued(uid: string) {
-    setQueue((prev) => prev.filter((item) => item.uid !== uid));
+    setQueue((prev) => {
+      const target = prev.find((item) => item.uid === uid);
+      const remaining = prev.filter((item) => item.uid !== uid);
+      if (!target || target.type !== "set") {
+        return remaining;
+      }
+
+      const existsInVault = Boolean(vault && Object.prototype.hasOwnProperty.call(vault.secrets, target.path));
+      const hasOtherSet = remaining.some((item) => item.type === "set" && item.path === target.path);
+      if (existsInVault || hasOtherSet) {
+        return remaining;
+      }
+
+      return remaining.filter((item) => {
+        if (item.type !== "set_metadata" && item.type !== "remove_metadata") {
+          return true;
+        }
+
+        const parsed = parseMetadataKey(item.key);
+        return !(parsed.kind === "secret_field" && parsed.path === target.path);
+      });
+    });
   }
 
   function handleOpenCreateSecret(prefillPath = "/") {
-    setCreatePath(prefillPath);
-    setCreateName("");
-    setCreateValue("");
+    setSecretPath(prefillPath);
+    setSecretName("");
+    setSecretValue("");
+    setSecretNote("");
+    setSecretValueVisible(true);
+    setEditingSecretPath("");
     setModal("create-secret");
+  }
+
+  function handleOpenEditSecret(path: string) {
+    setEditingSecretPath(path);
+    setSecretValue(effective.secrets[path] ?? "");
+    setSecretNote(effective.secretNotes[path] ?? "");
+    setSecretValueVisible(false);
+    setModal("edit-secret");
   }
 
   function handleCreateSecretSubmit(event: FormEvent) {
     event.preventDefault();
-    const directoryPath = normalizeDirectoryPath(createPath);
-    const name = createName.trim();
+    const directoryPath = normalizeDirectoryPath(secretPath);
+    const name = secretName.trim();
     const fullPath = `${directoryPath}${name}`;
 
     if (!isValidDirectoryPath(directoryPath) || !isValidSegment(name) || !isValidSecretPath(fullPath)) {
@@ -754,34 +825,81 @@ function HogvaultsApp() {
       return;
     }
 
-    const existsInVault = Boolean(vault && Object.prototype.hasOwnProperty.call(vault.secrets, fullPath));
-    let color: "add" | "update" = "add";
-    if (existsInVault) {
-      color = "update";
+    if (Object.prototype.hasOwnProperty.call(effective.secrets, fullPath)) {
+      pushToast("error", "Secret already exists. Edit it instead.");
+      return;
+    }
+
+    const trimmedNote = secretNote.trim();
+    if (trimmedNote && utf8ByteLength(trimmedNote) > MAX_METADATA_VALUE_BYTES) {
+      pushToast("error", `Note must be at most ${MAX_METADATA_VALUE_BYTES} bytes.`);
+      return;
     }
 
     enqueue({
       type: "set",
-      color,
+      color: "add",
       path: fullPath,
-      value: createValue.replace(/[\r\n]/g, ""),
+      value: secretValue.replace(/[\r\n]/g, ""),
     });
+
+    if (trimmedNote) {
+      enqueue({
+        type: "set_metadata",
+        color: "add",
+        key: secretNoteKey(fullPath),
+        value: trimmedNote,
+      });
+    }
+
     setModal(null);
   }
 
-  function handleQueueSecretEdit(path: string, value: string) {
-    const existsInVault = Boolean(vault && Object.prototype.hasOwnProperty.call(vault.secrets, path));
-    let color: "add" | "update" = "add";
-    if (existsInVault) {
-      color = "update";
+  function handleEditSecretSubmit(event: FormEvent) {
+    event.preventDefault();
+    const path = editingSecretPath;
+    const nextNote = secretNote.trim();
+    if (nextNote && utf8ByteLength(nextNote) > MAX_METADATA_VALUE_BYTES) {
+      pushToast("error", `Note must be at most ${MAX_METADATA_VALUE_BYTES} bytes.`);
+      return;
     }
 
-    enqueue({
-      type: "set",
-      color,
-      path,
-      value,
-    });
+    const currentValue = effective.secrets[path] ?? "";
+    if (secretValue !== currentValue) {
+      const nextValue = secretValue.replace(/[\r\n]/g, "");
+      if (nextValue !== currentValue) {
+        const existsInVault = Boolean(vault && Object.prototype.hasOwnProperty.call(vault.secrets, path));
+        let color: "add" | "update" = "add";
+        if (existsInVault) {
+          color = "update";
+        }
+
+        enqueue({
+          type: "set",
+          color,
+          path,
+          value: nextValue,
+        });
+      }
+    }
+
+    const currentNote = (effective.secretNotes[path] ?? "").trim();
+    if (nextNote !== currentNote) {
+      const noteKey = secretNoteKey(path);
+      if (nextNote) {
+        const existedInVault = Boolean(vault && Object.prototype.hasOwnProperty.call(vault.metadata, noteKey));
+        let noteColor: "add" | "update" = "add";
+        if (existedInVault) {
+          noteColor = "update";
+        }
+
+        enqueue({ type: "set_metadata", color: noteColor, key: noteKey, value: nextNote });
+      } else {
+        enqueue({ type: "remove_metadata", color: "remove", key: noteKey });
+      }
+    }
+
+    setModal(null);
   }
 
   function handleQueueSecretDelete(path: string) {
@@ -884,21 +1002,68 @@ function HogvaultsApp() {
     setModal(null);
   }
 
-  function handleQueueRevokeMember(path: string, id: string) {
+  function handleOpenRevokeMember(path: string, id: string) {
+    setRevokePath(path);
+    setRevokeMemberId(id);
+
+    let otherGrants = 0;
+    for (const [grantPath, ids] of Object.entries(effective.members)) {
+      if (
+        grantPath !== path
+        && ids.includes(id)
+        && effective.memberStates[`${grantPath}::${id}`] !== "removed"
+      ) {
+        otherGrants += 1;
+      }
+    }
+
+    const isPersistent = Boolean(vault?.persistent_node_ids.includes(id));
+    let initialMetadataKeys: string[] = [];
+    if (otherGrants === 0 && !isPersistent) {
+      initialMetadataKeys = memberMetadataEntries(effective.metadata, id).map((entry) => entry.key);
+    }
+
+    setRevokeMetadataKeys(initialMetadataKeys);
+    setModal("revoke-member");
+  }
+
+  function handleRevokeMemberSubmit(event: FormEvent) {
+    event.preventDefault();
+
     enqueue({
       type: "remove_member",
       color: "remove",
-      path,
-      id,
+      path: revokePath,
+      id: revokeMemberId,
     });
+
+    for (const key of revokeMetadataKeys) {
+      enqueue({
+        type: "remove_metadata",
+        color: "remove",
+        key,
+      });
+    }
+
+    setModal(null);
   }
 
   function handleQueueLabel(id: string, label: string) {
-    if (label === (effective.labels[id] ?? "")) return;
+    if (label === (effective.labels[id] ?? "")) {
+      return;
+    }
+
+    const key = memberLabelKey(id);
     if (label) {
-      enqueue({ type: "set_label", color: "update", id, label });
+      const existedInVault = Boolean(vault && Object.prototype.hasOwnProperty.call(vault.metadata, key));
+      let color: "add" | "update" = "add";
+      if (existedInVault) {
+        color = "update";
+      }
+
+      enqueue({ type: "set_metadata", color, key, value: label });
     } else {
-      enqueue({ type: "remove_label", color: "update", id });
+      enqueue({ type: "remove_metadata", color: "remove", key });
     }
   }
 
@@ -1059,7 +1224,28 @@ function HogvaultsApp() {
     </div>
   );
 
-  const previewCreatePath = `${normalizeDirectoryPath(createPath)}${createName.trim()}`;
+  const previewCreatePath = `${normalizeDirectoryPath(secretPath)}${secretName.trim()}`;
+  let activeSecretPreviewPath = previewCreatePath;
+  if (shownModal === "edit-secret") {
+    activeSecretPreviewPath = editingSecretPath;
+  }
+
+  const secretPreviewReaders = readersForPath(activeSecretPreviewPath, effective.members, effective.memberStates);
+  const secretPreviewHasNonAdmin = Boolean(
+    vault && secretPreviewReaders.some((id) => !vault.admin_ids.includes(id)),
+  );
+  const isMaintenancePath = activeSecretPreviewPath.startsWith("/_hogvaults/");
+  const revokeMemberMetadata = memberMetadataEntries(effective.metadata, revokeMemberId);
+  let revokeOtherGrantCount = 0;
+  for (const [grantPath, ids] of Object.entries(effective.members)) {
+    if (
+      grantPath !== revokePath
+      && ids.includes(revokeMemberId)
+      && effective.memberStates[`${grantPath}::${revokeMemberId}`] !== "removed"
+    ) {
+      revokeOtherGrantCount += 1;
+    }
+  }
 
   return (
     <div className="shell">
@@ -1324,12 +1510,13 @@ function HogvaultsApp() {
                 isAdmin={vault.is_admin}
                 secrets={effective.secrets}
                 secretStates={effective.secretStates}
+                notes={effective.secretNotes}
                 members={vault.members}
-                labels={vault.labels}
+                labels={savedLabels}
                 search={search}
                 onSearchChange={setSearch}
                 onOpenCreate={handleOpenCreateSecret}
-                onQueueEdit={handleQueueSecretEdit}
+                onOpenEdit={handleOpenEditSecret}
                 onQueueDelete={handleQueueSecretDelete}
                 onCopy={handleCopy}
               />
@@ -1341,7 +1528,7 @@ function HogvaultsApp() {
                 sessionMemberId={vault.session_member_id}
                 rootId={vault.root_id}
                 adminIds={vault.admin_ids}
-                savedLabels={vault.labels}
+                savedLabels={savedLabels}
                 members={effective.members}
                 memberStates={effective.memberStates}
                 labels={effective.labels}
@@ -1353,7 +1540,7 @@ function HogvaultsApp() {
                 onCheckNodeStatuses={() => void checkNodeStatuses(true)}
                 onOpenGenerate={handleOpenGenerateMember}
                 onOpenGrant={handleOpenGrantMember}
-                onQueueRevoke={handleQueueRevokeMember}
+                onOpenRevoke={handleOpenRevokeMember}
                 onQueueLabel={handleQueueLabel}
                 onCreateNode={(id) => {
                   setNodeToCreate(id);
@@ -1389,55 +1576,131 @@ function HogvaultsApp() {
         </main>
       )}
 
-      {vault?.is_admin && shownModal === "create-secret" && (
-        <Modal notifications={notifications} title="New Secret" busy={busy} closing={modal === null} onClose={() => setModal(null)}>
-          <form onSubmit={handleCreateSecretSubmit}>
-            <label>
-              Path
-              <input
-                list="path-suggestions"
-                placeholder="/app/"
-                spellCheck={false}
-                value={createPath}
-                onChange={(event) => setCreatePath(event.target.value)}
-              />
-              <datalist id="path-suggestions">
-                {existingPaths.map((path) => (
-                  <option key={path} value={path} />
-                ))}
-              </datalist>
-            </label>
-            <label>
-              Secret name
-              <input
-                autoFocus
-                required
-                placeholder="DATABASE_URL"
-                spellCheck={false}
-                value={createName}
-                onChange={(event) => setCreateName(event.target.value)}
-              />
-            </label>
+      {vault?.is_admin && (shownModal === "create-secret" || shownModal === "edit-secret") && (
+        <Modal
+          notifications={notifications}
+          title={shownModal === "create-secret" ? "New Secret" : "Edit Secret"}
+          busy={busy}
+          closing={modal === null}
+          onClose={() => setModal(null)}
+        >
+          <form onSubmit={shownModal === "create-secret" ? handleCreateSecretSubmit : handleEditSecretSubmit}>
+            {shownModal === "create-secret" ? (
+              <>
+                <label>
+                  Path
+                  <input
+                    list="path-suggestions"
+                    placeholder="/app/"
+                    spellCheck={false}
+                    value={secretPath}
+                    onChange={(event) => setSecretPath(event.target.value)}
+                  />
+                  <datalist id="path-suggestions">
+                    {existingPaths.map((path) => (
+                      <option key={path} value={path} />
+                    ))}
+                  </datalist>
+                </label>
+                <label>
+                  Secret name
+                  <input
+                    autoFocus
+                    required
+                    placeholder="DATABASE_URL"
+                    spellCheck={false}
+                    value={secretName}
+                    onChange={(event) => setSecretName(event.target.value)}
+                  />
+                </label>
+              </>
+            ) : (
+              <p className="hint">
+                Path: <code>{editingSecretPath}</code>
+              </p>
+            )}
             <label>
               Value
-              <input
-                type="text"
-                required
-                autoComplete="off"
-                spellCheck={false}
-                placeholder="Single-line secret value"
-                value={createValue}
-                onChange={(event) =>
-                  setCreateValue(event.target.value.replace(/[\r\n]/g, ""))
-                }
+              <div className="input-with-action">
+                <input
+                  type={secretValueVisible ? "text" : "password"}
+                  autoFocus={shownModal === "edit-secret"}
+                  required
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="Single-line secret value"
+                  value={secretValue}
+                  onChange={(event) =>
+                    setSecretValue(event.target.value.replace(/[\r\n]/g, ""))
+                  }
+                />
+                <button
+                  type="button"
+                  className="icon-btn"
+                  title={secretValueVisible ? "Hide Value" : "Reveal Value"}
+                  aria-label={secretValueVisible ? "Hide Value" : "Reveal Value"}
+                  onClick={() => setSecretValueVisible((visible) => !visible)}
+                >
+                  {secretValueVisible ? (
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
+                      <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+                      <line x1="1" y1="1" x2="23" y2="23" />
+                    </svg>
+                  ) : (
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" />
+                      <circle cx="12" cy="12" r="3" />
+                    </svg>
+                  )}
+                </button>
+              </div>
+            </label>
+            <label>
+              Note (admin-only, optional)
+              <textarea
+                rows={3}
+                placeholder="Context, owner, or rotation notes…"
+                value={secretNote}
+                onChange={(event) => setSecretNote(event.target.value)}
               />
             </label>
-            <p className="hint">
-              Full path: <code>{previewCreatePath}</code>
-            </p>
+            {shownModal === "create-secret" && (
+              <p className="hint">
+                Full path: <code>{previewCreatePath}</code>
+              </p>
+            )}
+            <div className="access-preview">
+              <span className="access-preview-title">
+                Who can read this, including queued changes ({secretPreviewReaders.length})
+              </span>
+              <div className="access-preview-list">
+                {secretPreviewReaders.map((id) => {
+                  const isReaderAdmin = vault.admin_ids.includes(id);
+                  return (
+                    <span
+                      key={id}
+                      className={`access-reader-pill ${isMaintenancePath && !isReaderAdmin ? "non-admin" : ""}`}
+                      title={id}
+                    >
+                      {effective.labels[id] || shortId(id)}
+                      {isReaderAdmin && " (admin)"}
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
+            {isMaintenancePath && secretPreviewHasNonAdmin && (
+              <div className="access-warning" role="alert">
+                Non-admin members currently have read access to this <code>/_hogvaults/</code> path.
+                Restrict root or parent path grants before storing admin maintenance credentials here.
+              </div>
+            )}
             <div className="modal-actions">
               <button type="button" disabled={busy} onClick={() => setModal(null)}>Cancel</button>
-              <button type="submit" className="primary" disabled={busy}>Queue Secret</button>
+              <button type="submit" className="primary" disabled={busy}>
+                {shownModal === "create-secret" ? "Queue Secret" : "Queue Changes"}
+              </button>
             </div>
           </form>
         </Modal>
@@ -1590,6 +1853,61 @@ function HogvaultsApp() {
             <div className="modal-actions">
               <button type="button" disabled={busy} onClick={() => setModal(null)}>Cancel</button>
               <button type="submit" className="primary" disabled={busy}>Queue Grant</button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {vault?.is_admin && shownModal === "revoke-member" && (
+        <Modal notifications={notifications} title="Revoke Access" busy={busy} closing={modal === null} onClose={() => setModal(null)}>
+          <form onSubmit={handleRevokeMemberSubmit}>
+            <p>
+              Revoke{" "}
+              <strong>{effective.labels[revokeMemberId] || shortId(revokeMemberId)}</strong>{" "}
+              (<code title={revokeMemberId}>{shortId(revokeMemberId)}</code>) from{" "}
+              <code>{revokePath}</code>?
+            </p>
+            {revokeOtherGrantCount > 0 && (
+              <p className="hint">
+                This member still has access to {revokeOtherGrantCount} other{" "}
+                {revokeOtherGrantCount === 1 ? "path" : "paths"}.
+              </p>
+            )}
+            {vault.persistent_node_ids.includes(revokeMemberId) && (
+              <p className="hint">
+                This member is running as a persistent node on this server.
+              </p>
+            )}
+            {revokeMemberMetadata.length > 0 && (
+              <div className="metadata-checklist">
+                <span className="hint">Also remove member metadata (optional):</span>
+                {revokeMemberMetadata.map((entry) => {
+                  const checked = revokeMetadataKeys.includes(entry.key);
+                  return (
+                    <label key={entry.key} className="checkbox-row">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(event) => {
+                          if (event.target.checked) {
+                            setRevokeMetadataKeys((prev) => [...prev, entry.key]);
+                          } else {
+                            setRevokeMetadataKeys((prev) => prev.filter((item) => item !== entry.key));
+                          }
+                        }}
+                      />
+                      <span className="metadata-check-text">
+                        <code>{entry.field}</code>
+                        <span className="metadata-check-value">{entry.value}</span>
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+            <div className="modal-actions">
+              <button type="button" disabled={busy} onClick={() => setModal(null)}>Cancel</button>
+              <button type="submit" className="remove-node-btn" disabled={busy}>Queue Revoke</button>
             </div>
           </form>
         </Modal>

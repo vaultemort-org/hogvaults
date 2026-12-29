@@ -58,12 +58,13 @@ pub async fn read_snapshot(replica: &Storage, token: &str) -> Result<VaultData, 
     })
     .await?;
 
-    let mut labels = BTreeMap::new();
+    let mut metadata = BTreeMap::new();
     if is_admin {
-        labels = list_labels_usecase(list_labels::RawParams {
+        metadata = list_metadata_usecase(list_metadata::RawParams {
             storage: replica.clone(),
             sync: SyncOptions::default(),
             token: Some(token.to_owned()),
+            prefix: None,
         })
         .await?;
     }
@@ -93,7 +94,7 @@ pub async fn read_snapshot(replica: &Storage, token: &str) -> Result<VaultData, 
         version: secret_list.version.version,
         secrets,
         members,
-        labels,
+        metadata,
         encrypted_vault,
     })
 }

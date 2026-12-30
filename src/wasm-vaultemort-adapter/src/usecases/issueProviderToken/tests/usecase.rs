@@ -57,3 +57,33 @@ mod when_transport_fails {
         assert_eq!(error, WasmError::Provider("Proxy unreachable.".to_owned()));
     }
 }
+
+mod when_planetscale_issues_a_credential {
+    use super::*;
+
+    #[tokio::test]
+    async fn it_returns_the_formatted_database_uri() {
+        let (send, _) = mock_http_sender(vec![Ok(ExternalHttpResponse {
+            status: 201,
+            body: r#"{"id":"role_1","username":"u1","password":"s1","access_host_url":"aws.connect.psdb.cloud","database_name":"postgres"}"#.to_owned(),
+        })]);
+
+        let issued = issue_provider_token_usecase(RawParams {
+            request_json: r#"{"provider":"planetscale","credential":"id:sec","engine":"postgres","organization":"acme","database":"app","branch":"main","name":"rot-1"}"#
+                .to_owned(),
+            send,
+        })
+        .await
+        .unwrap();
+
+        assert_eq!(
+            issued,
+            IssuedToken {
+                secret_value:
+                    "postgresql://u1:s1@aws.connect.psdb.cloud/postgres?sslmode=verify-full"
+                        .to_owned(),
+                external_id: "role_1".to_owned(),
+            }
+        );
+    }
+}

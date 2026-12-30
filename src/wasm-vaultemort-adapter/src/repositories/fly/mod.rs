@@ -2,14 +2,21 @@ mod main;
 
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::utils::{
-    external_http::{ExternalHttpRequest, ExternalHttpSender},
-    wasm_error::WasmError,
+use crate::{
+    repositories::rotation_provider::{IssueFuture, IssuedToken, RevokeFuture, RotationProvider},
+    utils::{
+        external_http::{ExternalHttpRequest, ExternalHttpSender},
+        validation,
+        wasm_error::WasmError,
+    },
 };
 
+pub use main::provider;
+
+#[cfg(test)]
 pub use main::{create_deploy_token, revoke_token};
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -17,19 +24,12 @@ pub struct DeployTokenParams {
     pub credential: String,
     pub app: String,
     pub name: String,
-    #[serde(default)]
     pub expiry_hours: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct RevokeTokenParams {
     pub credential: String,
-    pub external_id: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct IssuedToken {
-    pub secret_value: String,
     pub external_id: String,
 }
 
@@ -87,8 +87,6 @@ struct LimitedAccessToken {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::Value;
-
     use super::*;
     use crate::utils::{external_http::ExternalHttpResponse, test_support::mock_http_sender};
 

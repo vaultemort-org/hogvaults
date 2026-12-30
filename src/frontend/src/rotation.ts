@@ -1,63 +1,56 @@
 import { parseMetadataKey } from "./api";
+import {
+  DEFAULT_ROTATION_PROVIDER,
+  ROTATION_PROVIDERS,
+  ROTATION_PROVIDER_LIST,
+  getRotationProvider,
+} from "./rotation/providers";
+import type {
+  CreatedRotatedCredential,
+  PendingRevocation,
+  ProviderDefinition,
+  RotationConfigDraft,
+  RotationCreateRequest,
+  RotationMetadata,
+  RotationProvider,
+  RotationRevokeRequest,
+  RotationTokenRef,
+} from "./rotation/types";
 
-export type RotationProvider = "fly";
-
-export type FlyRotationConfig = {
-  app: string;
-  expiry_hours: number | null;
-};
-
-export type RotationTokenRef = {
-  external_id: string;
-  created_at: number;
-};
-
-export type PendingRevocation = {
-  external_id: string;
-  created_at: number;
-  failed_at: number;
-  error: string;
-};
-
-export type RotationMetadata = {
-  version: 1;
-  provider: RotationProvider;
-  credential_path: string;
-  config: FlyRotationConfig;
-  current: RotationTokenRef | null;
-  previous: RotationTokenRef | null;
-  pending_revocations: PendingRevocation[];
-};
-
-export type RotationCreateRequest = {
-  provider: "fly";
-  credential: string;
-  app: string;
-  name: string;
-  expiry_hours: number | null;
-};
-
-export type RotationRevokeRequest = {
-  provider: "fly";
-  credential: string;
-  external_id: string;
-};
-
-export type CreatedRotatedCredential = {
-  secret_value: string;
-  external_id: string;
+export {
+  DEFAULT_ROTATION_PROVIDER,
+  ROTATION_PROVIDERS,
+  ROTATION_PROVIDER_LIST,
+  getRotationProvider,
+  type CreatedRotatedCredential,
+  type PendingRevocation,
+  type ProviderDefinition,
+  type RotationConfigDraft,
+  type RotationCreateRequest,
+  type RotationMetadata,
+  type RotationProvider,
+  type RotationRevokeRequest,
+  type RotationTokenRef,
 };
 
 export function secretRotationKey(path: string): string {
   return `secret:${path}:rotation`;
 }
 
-export function rotationCredentialPrefix(_provider: RotationProvider): string {
-  return "/_hogvaults/fly.io/";
+export function rotationCredentialPrefix(provider: RotationProvider): string {
+  return ROTATION_PROVIDERS[provider].credentialPrefix;
 }
 
-export function providerLabel(_provider: RotationProvider): string {
-  return "Fly.io deploy token";
+export function providerLabel(rotation: RotationMetadata): string {
+  return ROTATION_PROVIDERS[rotation.provider].label(rotation.config);
+}
+
+export function rotationTargetLabel(rotation: RotationMetadata): string {
+  return ROTATION_PROVIDERS[rotation.provider].targetLabel;
+}
+
+export function rotationTargetValue(rotation: RotationMetadata): string {
+  return ROTATION_PROVIDERS[rotation.provider].targetValue(rotation.config);
 }
 
 function parseTokenRef(raw: unknown): RotationTokenRef | null {
@@ -80,34 +73,37 @@ function parseTokenRef(raw: unknown): RotationTokenRef | null {
   };
 }
 
-function parsePendingRevocation(raw: unknown): PendingRevocation | null {
-  if (!raw || typeof raw !== "object") {
-    return null;
+function parsePendingRevocations(raw: unknown): PendingRevocation[] {
+  if (!Array.isArray(raw)) {
+    return [];
   }
 
-  const candidate = raw as Partial<PendingRevocation>;
-  if (typeof candidate.external_id !== "string" || !candidate.external_id) {
-    return null;
+  const result: PendingRevocation[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") {
+      continue;
+    }
+
+    const candidate = item as Partial<PendingRevocation>;
+    if (
+      typeof candidate.external_id === "string" &&
+      candidate.external_id &&
+      typeof candidate.created_at === "number" &&
+      Number.isFinite(candidate.created_at) &&
+      typeof candidate.failed_at === "number" &&
+      Number.isFinite(candidate.failed_at) &&
+      typeof candidate.error === "string"
+    ) {
+      result.push({
+        external_id: candidate.external_id,
+        created_at: candidate.created_at,
+        failed_at: candidate.failed_at,
+        error: candidate.error,
+      });
+    }
   }
 
-  if (typeof candidate.created_at !== "number" || !Number.isFinite(candidate.created_at)) {
-    return null;
-  }
-
-  if (typeof candidate.failed_at !== "number" || !Number.isFinite(candidate.failed_at)) {
-    return null;
-  }
-
-  if (typeof candidate.error !== "string") {
-    return null;
-  }
-
-  return {
-    external_id: candidate.external_id,
-    created_at: candidate.created_at,
-    failed_at: candidate.failed_at,
-    error: candidate.error,
-  };
+  return result;
 }
 
 export function parseRotationMetadata(raw: string | undefined): RotationMetadata | null {
@@ -117,46 +113,32 @@ export function parseRotationMetadata(raw: string | undefined): RotationMetadata
 
   try {
     const parsed = JSON.parse(raw) as Partial<RotationMetadata>;
-    if (
-      parsed.version !== 1 ||
-      parsed.provider !== "fly" ||
-      typeof parsed.credential_path !== "string" ||
-      !parsed.config ||
-      typeof parsed.config.app !== "string"
-    ) {
+    if (!parsed || typeof parsed !== "object" || parsed.version !== 1) {
       return null;
     }
 
-    let expiryHours: number | null = null;
-    if (
-      typeof parsed.config.expiry_hours === "number" &&
-      Number.isInteger(parsed.config.expiry_hours) &&
-      parsed.config.expiry_hours > 0
-    ) {
-      expiryHours = parsed.config.expiry_hours;
+    if (typeof parsed.credential_path !== "string" || !parsed.credential_path.startsWith("/")) {
+      return null;
     }
 
-    const pending: PendingRevocation[] = [];
-    if (Array.isArray(parsed.pending_revocations)) {
-      for (const item of parsed.pending_revocations) {
-        const valid = parsePendingRevocation(item);
-        if (valid) {
-          pending.push(valid);
-        }
-      }
+    const provider = getRotationProvider(parsed.provider);
+    if (!provider) {
+      return null;
+    }
+
+    const config = provider.parseConfig(parsed.config);
+    if (!config) {
+      return null;
     }
 
     return {
       version: 1,
-      provider: "fly",
+      provider: provider.id,
       credential_path: parsed.credential_path,
-      config: {
-        app: parsed.config.app,
-        expiry_hours: expiryHours,
-      },
+      config,
       current: parseTokenRef(parsed.current),
       previous: parseTokenRef(parsed.previous),
-      pending_revocations: pending,
+      pending_revocations: parsePendingRevocations(parsed.pending_revocations),
     };
   } catch {
     return null;
@@ -166,43 +148,59 @@ export function parseRotationMetadata(raw: string | undefined): RotationMetadata
 export function extractSecretRotations(
   metadata: Record<string, string>,
 ): Record<string, RotationMetadata> {
-  const rotations: Record<string, RotationMetadata> = {};
+  const result: Record<string, RotationMetadata> = {};
   for (const [key, value] of Object.entries(metadata)) {
-    const parsed = parseMetadataKey(key);
-    if (parsed.kind !== "secret_field" || parsed.field !== "rotation") {
+    const parsedKey = parseMetadataKey(key);
+    if (parsedKey.kind !== "secret_field" || parsedKey.field !== "rotation") {
       continue;
     }
 
     const rotation = parseRotationMetadata(value);
     if (rotation) {
-      rotations[parsed.path] = rotation;
+      result[parsedKey.path] = rotation;
     }
   }
 
-  return rotations;
+  return result;
 }
 
 export function maintenanceCredentialPaths(
   secrets: Record<string, string>,
   provider: RotationProvider,
 ): string[] {
-  const prefix = rotationCredentialPrefix(provider);
-  const matching: string[] = [];
-  const others: string[] = [];
-
-  for (const path of Object.keys(secrets).sort()) {
-    if (path.startsWith(prefix)) {
-      matching.push(path);
-    } else if (path.startsWith("/_hogvaults/")) {
-      others.push(path);
+  const preferredPrefix = rotationCredentialPrefix(provider);
+  const paths = Object.keys(secrets).filter((path) => path.startsWith("/_hogvaults/"));
+  paths.sort((a, b) => {
+    const aPreferred = a.startsWith(preferredPrefix);
+    const bPreferred = b.startsWith(preferredPrefix);
+    if (aPreferred && !bPreferred) {
+      return -1;
     }
-  }
 
-  return [...matching, ...others];
+    if (!aPreferred && bPreferred) {
+      return 1;
+    }
+
+    return a.localeCompare(b);
+  });
+
+  return paths;
 }
 
-export function manualRevokeCommand(_rotation: RotationMetadata, externalId: string): string {
-  return `fly tokens revoke ${externalId}`;
+export function manualListCommand(rotation: RotationMetadata): string {
+  return ROTATION_PROVIDERS[rotation.provider].manualListCommand(rotation.config);
+}
+
+export function manualRevokeCommand(rotation: RotationMetadata, externalId: string): string {
+  return ROTATION_PROVIDERS[rotation.provider].manualRevokeCommand(rotation.config, externalId);
+}
+
+export function sameRotationTarget(a: RotationMetadata, b: RotationMetadata): boolean {
+  if (a.provider !== b.provider) {
+    return false;
+  }
+
+  return ROTATION_PROVIDERS[a.provider].sameTarget(a.config, b.config);
 }
 
 export function buildCreateRequest(
@@ -212,13 +210,25 @@ export function buildCreateRequest(
   nowSeconds: number,
 ): RotationCreateRequest {
   const cleanPath = secretPath.replace(/^\/+/, "").replace(/[^A-Za-z0-9._-]+/g, "-");
-  return {
-    provider: "fly",
+  const name = `hogvaults-${cleanPath}-${nowSeconds}`;
+
+  return ROTATION_PROVIDERS[rotation.provider].buildCreateRequest(
+    rotation.config,
     credential,
-    app: rotation.config.app,
-    name: `hogvaults-${cleanPath}-${nowSeconds}`,
-    expiry_hours: rotation.config.expiry_hours,
-  };
+    name,
+  );
+}
+
+export function buildRevokeRequest(
+  rotation: RotationMetadata,
+  credential: string,
+  externalId: string,
+): RotationRevokeRequest {
+  return ROTATION_PROVIDERS[rotation.provider].buildRevokeRequest(
+    rotation.config,
+    credential,
+    externalId,
+  );
 }
 
 export function buildNextRotationState(

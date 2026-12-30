@@ -4,8 +4,8 @@ mod validator;
 use serde::Deserialize;
 
 use crate::{
-    repositories::fly::{self, RevokeTokenParams},
-    utils::{external_http::ExternalHttpSender, validation, wasm_error::WasmError},
+    repositories::rotation_provider::{self, RotationProvider},
+    utils::{external_http::ExternalHttpSender, wasm_error::WasmError},
 };
 use validator::parse_params;
 
@@ -14,10 +14,8 @@ pub use main::revoke_provider_token_usecase;
 pub use validator::RawParams;
 
 #[derive(Deserialize)]
-struct RawRevokeRequest {
+struct RawProviderEnvelope {
     provider: String,
-    credential: String,
-    external_id: String,
 }
 
 #[cfg(test)]

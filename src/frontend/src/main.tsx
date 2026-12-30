@@ -42,10 +42,16 @@ import { MembersView } from "./MembersView";
 import { QueueSidebar, celebrationDurationMs, describeChange } from "./QueueSidebar";
 import { RotationModal } from "./RotationModal";
 import {
+  DEFAULT_ROTATION_PROVIDER,
+  ROTATION_PROVIDERS,
+  ROTATION_PROVIDER_LIST,
   extractSecretRotations,
   maintenanceCredentialPaths,
+  manualRevokeCommand,
   parseRotationMetadata,
+  sameRotationTarget,
   secretRotationKey,
+  type RotationConfigDraft,
   type RotationMetadata,
   type RotationProvider,
 } from "./rotation";
@@ -219,10 +225,15 @@ function HogvaultsApp() {
   const [secretValueVisible, setSecretValueVisible] = useState(true);
   const [editingSecretPath, setEditingSecretPath] = useState("");
   const [rotationEnabled, setRotationEnabled] = useState(false);
-  const [rotationProvider, setRotationProvider] = useState<RotationProvider>("fly");
-  const [rotationCredentialPath, setRotationCredentialPath] = useState("/_hogvaults/fly.io/");
-  const [rotationFlyApp, setRotationFlyApp] = useState("");
-  const [rotationExpiryHours, setRotationExpiryHours] = useState("");
+  const [rotationProvider, setRotationProvider] = useState<RotationProvider>(
+    DEFAULT_ROTATION_PROVIDER.id,
+  );
+  const [rotationCredentialPath, setRotationCredentialPath] = useState(
+    DEFAULT_ROTATION_PROVIDER.credentialPrefix,
+  );
+  const [rotationConfigDraft, setRotationConfigDraft] = useState<RotationConfigDraft>(
+    DEFAULT_ROTATION_PROVIDER.defaultDraft(),
+  );
   const [rotatingSecretPath, setRotatingSecretPath] = useState("");
   const [rotationModalLocked, setRotationModalLocked] = useState(false);
 
@@ -824,23 +835,37 @@ function HogvaultsApp() {
   function resetRotationFields(existing: RotationMetadata | null) {
     if (!existing) {
       setRotationEnabled(false);
-      setRotationProvider("fly");
-      setRotationCredentialPath("/_hogvaults/fly.io/");
-      setRotationFlyApp("");
-      setRotationExpiryHours("");
+      setRotationProvider(DEFAULT_ROTATION_PROVIDER.id);
+      setRotationCredentialPath(DEFAULT_ROTATION_PROVIDER.credentialPrefix);
+      setRotationConfigDraft(DEFAULT_ROTATION_PROVIDER.defaultDraft());
       return;
     }
 
+    const provider = ROTATION_PROVIDERS[existing.provider];
     setRotationEnabled(true);
     setRotationProvider(existing.provider);
     setRotationCredentialPath(existing.credential_path);
-    setRotationFlyApp(existing.config.app);
-    let nextExpiry = "";
-    if (existing.config.expiry_hours) {
-      nextExpiry = String(existing.config.expiry_hours);
+    setRotationConfigDraft(provider.draftFromConfig(existing.config));
+  }
+
+  function handleRotationProviderChange(nextProvider: RotationProvider) {
+    const prevDef = ROTATION_PROVIDERS[rotationProvider];
+    const nextDef = ROTATION_PROVIDERS[nextProvider];
+    setRotationProvider(nextProvider);
+
+    let existing: RotationMetadata | null = null;
+    if (editingSecretPath) {
+      existing = parseRotationMetadata(effective.metadata[secretRotationKey(editingSecretPath)]);
+    }
+    if (existing && existing.provider === nextProvider) {
+      setRotationConfigDraft(nextDef.draftFromConfig(existing.config));
+    } else {
+      setRotationConfigDraft(nextDef.defaultDraft());
     }
 
-    setRotationExpiryHours(nextExpiry);
+    if (!rotationCredentialPath.trim() || rotationCredentialPath === prevDef.credentialPrefix) {
+      setRotationCredentialPath(nextDef.credentialPrefix);
+    }
   }
 
   function handleOpenCreateSecret(prefillPath = "/") {
@@ -870,6 +895,33 @@ function HogvaultsApp() {
     setModal("rotate-secret");
   }
 
+  function applyRotationTargetGuard(
+    existing: RotationMetadata | null,
+    next: RotationMetadata,
+  ): RotationMetadata | null {
+    if (!existing || sameRotationTarget(existing, next)) {
+      return next;
+    }
+
+    if (existing.previous || existing.pending_revocations.length > 0) {
+      pushToast(
+        "error",
+        "Revoke or dismiss tracked previous and unrevoked tokens in the Rotate modal before changing rotation provider or target.",
+      );
+      return null;
+    }
+
+    if (existing.current) {
+      const command = manualRevokeCommand(existing, existing.current.external_id);
+      pushToast(
+        "success",
+        `Target changed. Previous token ${existing.current.external_id} is no longer tracked — revoke manually if unused: ${command}`,
+      );
+    }
+
+    return { ...next, current: null, previous: null, pending_revocations: [] };
+  }
+
   function buildDraftRotation(existing: RotationMetadata | null): RotationMetadata | null {
     const credentialPath = rotationCredentialPath.trim();
     if (!isValidSecretPath(credentialPath)) {
@@ -882,32 +934,24 @@ function HogvaultsApp() {
       return null;
     }
 
-    const app = rotationFlyApp.trim();
-    if (!app) {
-      pushToast("error", "Fly.io app name is required for rotation.");
+    const provider = ROTATION_PROVIDERS[rotationProvider];
+    const validated = provider.validateDraft(rotationConfigDraft);
+    if (!validated.ok) {
+      pushToast("error", validated.error);
       return null;
     }
 
-    let expiryHours: number | null = null;
-    const rawExpiry = rotationExpiryHours.trim();
-    if (rawExpiry) {
-      const parsed = Number(rawExpiry);
-      if (!Number.isInteger(parsed) || parsed <= 0) {
-        pushToast("error", "Expiry hours must be a positive whole number.");
-        return null;
-      }
-      expiryHours = parsed;
-    }
-
-    return {
+    const next: RotationMetadata = {
       version: 1,
       provider: rotationProvider,
       credential_path: credentialPath,
-      config: { app, expiry_hours: expiryHours },
+      config: validated.config,
       current: existing?.current ?? null,
       previous: existing?.previous ?? null,
       pending_revocations: existing?.pending_revocations ?? [],
     };
+
+    return applyRotationTargetGuard(existing, next);
   }
 
   function handleCreateSecretSubmit(event: FormEvent) {
@@ -1402,6 +1446,8 @@ function HogvaultsApp() {
   );
   const isMaintenancePath = activeSecretPreviewPath.startsWith("/_hogvaults/");
   const revokeMemberMetadata = memberMetadataEntries(effective.metadata, revokeMemberId);
+  const activeRotationProvider = ROTATION_PROVIDERS[rotationProvider];
+  const RotationProviderFields = activeRotationProvider.ConfigFields;
   const suggestedCredentials = maintenanceCredentialPaths(effective.secrets, rotationProvider);
   let activeRotatingMetadata: RotationMetadata | null = null;
   if (rotatingSecretPath) {
@@ -1852,9 +1898,15 @@ function HogvaultsApp() {
                   Provider
                   <select
                     value={rotationProvider}
-                    onChange={(event) => setRotationProvider(event.target.value as RotationProvider)}
+                    onChange={(event) =>
+                      handleRotationProviderChange(event.target.value as RotationProvider)
+                    }
                   >
-                    <option value="fly">Fly.io deploy token</option>
+                    {ROTATION_PROVIDER_LIST.map((provider) => (
+                      <option key={provider.id} value={provider.id}>
+                        {provider.optionLabel}
+                      </option>
+                    ))}
                   </select>
                 </label>
                 <label>
@@ -1863,7 +1915,7 @@ function HogvaultsApp() {
                     list="rotation-credential-paths"
                     required
                     spellCheck={false}
-                    placeholder="/_hogvaults/fly.io/personal"
+                    placeholder={activeRotationProvider.credentialPlaceholder}
                     value={rotationCredentialPath}
                     onChange={(event) => setRotationCredentialPath(event.target.value)}
                   />
@@ -1873,26 +1925,10 @@ function HogvaultsApp() {
                     ))}
                   </datalist>
                 </label>
-                <label>
-                  Fly.io app name
-                  <input
-                    required
-                    spellCheck={false}
-                    placeholder="hogvaults-prod"
-                    value={rotationFlyApp}
-                    onChange={(event) => setRotationFlyApp(event.target.value)}
-                  />
-                </label>
-                <label>
-                  Token expiry in hours (optional)
-                  <input
-                    type="number"
-                    min={1}
-                    placeholder="Default (20 years)"
-                    value={rotationExpiryHours}
-                    onChange={(event) => setRotationExpiryHours(event.target.value)}
-                  />
-                </label>
+                <RotationProviderFields
+                  draft={rotationConfigDraft}
+                  onChange={setRotationConfigDraft}
+                />
               </div>
             )}
             {shownModal === "create-secret" && (

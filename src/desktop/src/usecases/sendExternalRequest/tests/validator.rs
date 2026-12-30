@@ -103,3 +103,19 @@ mod when_request_is_valid {
         assert!(result.is_ok());
     }
 }
+
+mod when_request_targets_planetscale {
+    use super::*;
+
+    #[tokio::test]
+    async fn it_accepts_planetscale_api_host() {
+        let mut request = sample_request();
+        request.url =
+            "https://api.planetscale.com/v1/organizations/acme/databases/app/branches/main/roles"
+                .to_owned();
+
+        let result = parse_params(RawParams { request }).await;
+
+        assert!(result.is_ok());
+    }
+}

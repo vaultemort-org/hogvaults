@@ -15,10 +15,14 @@ import {
 import {
   buildCreateRequest,
   buildNextRotationState,
+  buildRevokeRequest,
   classifyUnclearPublish,
+  manualListCommand,
   manualRevokeCommand,
   parseRotationMetadata,
   providerLabel,
+  rotationTargetLabel,
+  rotationTargetValue,
   secretRotationKey,
   truncateError,
   type PendingRevocation,
@@ -67,9 +71,9 @@ function buildInitialSteps(rotation: RotationMetadata): RotationStep[] {
     },
     {
       id: "mint",
-      label: `Create new ${providerLabel(rotation.provider)}`,
+      label: `Create new ${providerLabel(rotation)}`,
       status: "pending",
-      detail: `Target app: ${rotation.config.app}`,
+      detail: `${rotationTargetLabel(rotation)}: ${rotationTargetValue(rotation)}`,
     },
     {
       id: "publish",
@@ -265,7 +269,7 @@ export function RotationModal({
         updateStep("mint", "error", msg);
         setActionError(msg);
       } else {
-        const hint = `${msg} If Fly.io already created token "${createRequest.name}", check with fly tokens list and revoke it.`;
+        const hint = `${msg} If ${providerLabel(syncedRotation)} "${createRequest.name}" was already created, check with ${manualListCommand(syncedRotation)} and revoke it.`;
         updateStep("mint", "error", hint);
         setActionError(hint);
       }
@@ -399,11 +403,7 @@ export function RotationModal({
               try {
                 await revokeProviderToken(
                   token,
-                  {
-                    provider: syncedRotation.provider,
-                    credential: syncedCredential,
-                    external_id: created.external_id,
-                  },
+                  buildRevokeRequest(syncedRotation, syncedCredential, created.external_id),
                   extraPeers,
                 );
               } catch (revokeErr) {
@@ -462,11 +462,7 @@ export function RotationModal({
         try {
           await revokeProviderToken(
             token,
-            {
-              provider: syncedRotation.provider,
-              credential: syncedCredential,
-              external_id: created.external_id,
-            },
+            buildRevokeRequest(syncedRotation, syncedCredential, created.external_id),
             extraPeers,
           );
           updateStep("publish", "error", `${publishMsg} Rolled back new token ${created.external_id}.`);
@@ -558,11 +554,7 @@ export function RotationModal({
       try {
         await revokeProviderToken(
           token,
-          {
-            provider: syncedRotation.provider,
-            credential: syncedCredential,
-            external_id: expiredPrevious.external_id,
-          },
+          buildRevokeRequest(syncedRotation, syncedCredential, expiredPrevious.external_id),
           extraPeers,
         );
 
@@ -643,11 +635,7 @@ export function RotationModal({
       const previousId = syncedRotation.previous.external_id;
       await revokeProviderToken(
         token,
-        {
-          provider: syncedRotation.provider,
-          credential: syncedCredential,
-          external_id: previousId,
-        },
+        buildRevokeRequest(syncedRotation, syncedCredential, previousId),
         extraPeers,
       );
 
@@ -679,11 +667,7 @@ export function RotationModal({
 
       await revokeProviderToken(
         token,
-        {
-          provider: syncedRotation.provider,
-          credential: syncedCredential,
-          external_id: item.external_id,
-        },
+        buildRevokeRequest(syncedRotation, syncedCredential, item.external_id),
         extraPeers,
       );
 
@@ -748,11 +732,11 @@ export function RotationModal({
       <div className="rotation-summary">
         <div className="rotation-summary-row">
           <span className="muted">Provider</span>
-          <strong>{providerLabel(activeRotation.provider)}</strong>
+          <strong>{providerLabel(activeRotation)}</strong>
         </div>
         <div className="rotation-summary-row">
-          <span className="muted">Target app</span>
-          <code>{activeRotation.config.app}</code>
+          <span className="muted">{rotationTargetLabel(activeRotation)}</span>
+          <code>{rotationTargetValue(activeRotation)}</code>
         </div>
         <div className="rotation-summary-row">
           <span className="muted">Maintenance token</span>

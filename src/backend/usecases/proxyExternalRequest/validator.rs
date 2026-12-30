@@ -1,7 +1,7 @@
 use super::*;
 
 const ALLOWED_METHODS: [&str; 4] = ["GET", "POST", "DELETE", "PATCH"];
-const ALLOWED_HOSTS: [&str; 1] = ["api.fly.io"];
+const ALLOWED_HOSTS: [&str; 2] = ["api.fly.io", "api.planetscale.com"];
 const FORBIDDEN_HEADERS: [&str; 9] = [
     "host",
     "connection",

@@ -28,8 +28,8 @@ pub(super) fn resolve(url: &str) -> String {
 }
 
 // -------------------------------------------------------------------------
-// TEST-ONLY OVERRIDE (debug builds only — compiled out of release binaries).
-// Redirects https://api.fly.io/graphql to a local mock server for E2E tests.
+// TEST-ONLY OVERRIDES (debug builds only — compiled out of release binaries).
+// Redirects provider API URLs to local mock servers for E2E tests.
 // -------------------------------------------------------------------------
 #[cfg(all(debug_assertions, not(test)))]
 pub(super) fn resolve(url: &str) -> String {
@@ -37,6 +37,13 @@ pub(super) fn resolve(url: &str) -> String {
         && let Ok(override_url) = env::var("TEST_PROXY_FLY_GRAPHQL_URL")
     {
         return override_url;
+    }
+
+    if let Some(suffix) = url.strip_prefix("https://api.planetscale.com/v1")
+        && let Ok(base_override) = env::var("TEST_PROXY_PLANETSCALE_API_URL")
+    {
+        let base = base_override.trim_end_matches('/');
+        return format!("{base}{suffix}");
     }
 
     url.to_owned()

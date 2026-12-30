@@ -259,3 +259,30 @@ mod when_request_is_valid {
         stop_agent(peer).await;
     }
 }
+
+mod when_request_targets_planetscale {
+    use super::*;
+
+    #[tokio::test]
+    async fn it_accepts_planetscale_api_host() {
+        let mut volume = volume();
+        let peer = online_vault(&mut volume).await;
+        let mut request = sample_request();
+        request.url =
+            "https://api.planetscale.com/v1/organizations/acme/databases/app/branches/main/roles"
+                .to_owned();
+        let auth = sign_proxy_auth(&volume.root_token, &request);
+
+        let result = parse_params(RawParams {
+            auth: Some(auth),
+            network: volume.network,
+            agents: volume.agents,
+            request,
+        })
+        .await;
+
+        assert!(result.is_ok());
+
+        stop_agent(peer).await;
+    }
+}

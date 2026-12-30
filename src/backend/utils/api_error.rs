@@ -11,6 +11,7 @@ pub enum ApiError {
     BadRequest(String),
     Unauthorized(String),
     StaleVault,
+    Provider(String),
     RateLimited,
     Internal(InternalError),
 }
@@ -40,6 +41,7 @@ impl IntoResponse for ApiError {
                 "stale_vault",
                 "Vault changed on the server while you were editing. Reload the latest version before publishing.".to_owned(),
             ),
+            ApiError::Provider(message) => (StatusCode::BAD_GATEWAY, "provider_error", message),
             ApiError::RateLimited => (
                 StatusCode::TOO_MANY_REQUESTS,
                 "rate_limited",

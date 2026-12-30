@@ -9,6 +9,7 @@ pub fn build_router(state: AppState, frontend_directory: String) -> Router {
             get(list_persistent_nodes_usecase).post(create_persistent_node_usecase),
         )
         .route("/api/nodes/{id}", delete(delete_persistent_node_usecase))
+        .route("/api/proxy", post(proxy_external_request_usecase))
         .route_layer(DefaultBodyLimit::max(2 * 1024 * 1024))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
@@ -84,6 +85,25 @@ async fn delete_persistent_node_usecase(
             network: state.network,
             agents: state.agents,
             member_id,
+        })
+        .await?;
+
+    Ok(Json(response))
+}
+
+async fn proxy_external_request_usecase(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<ExternalHttpRequest>,
+) -> Result<Json<ProxiedResponse>, ApiError> {
+    let auth = extract_auth(&headers);
+
+    let response =
+        proxy_external_request::proxy_external_request_usecase(proxy_external_request::RawParams {
+            auth,
+            network: state.network,
+            agents: state.agents,
+            request,
         })
         .await?;
 

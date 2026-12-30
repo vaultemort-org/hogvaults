@@ -69,6 +69,21 @@ mod into_response {
         }
     }
 
+    mod for_a_provider_error {
+        use super::*;
+
+        #[tokio::test]
+        async fn it_responds_502_with_the_message() {
+            let (status, body) = respond(ApiError::Provider("Upstream failed.".to_owned())).await;
+
+            assert_eq!(status, StatusCode::BAD_GATEWAY);
+            assert_eq!(
+                body,
+                json!({ "code": "provider_error", "error": "Upstream failed." })
+            );
+        }
+    }
+
     mod for_an_internal_error {
         use super::*;
 

@@ -1357,14 +1357,19 @@ version = "2.0.0"
 dependencies = [
  "anyhow",
  "axum",
+ "hex",
  "iroh",
+ "reqwest",
+ "rustls",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
  "tokio",
  "tokio-util",
  "tower",
  "tower-http",
+ "url",
  "vaultemort",
 ]
 

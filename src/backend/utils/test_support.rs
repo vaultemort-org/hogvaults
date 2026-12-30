@@ -1,12 +1,20 @@
 use std::{
+    collections::HashMap,
     path::PathBuf,
     sync::Arc,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use iroh::{EndpointAddr, RelayMode};
+use sha2::{Digest, Sha256};
 use tempfile::TempDir;
-use tokio::{sync::mpsc, task::JoinHandle, time};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::TcpListener,
+    sync::mpsc,
+    task::JoinHandle,
+    time,
+};
 use tokio_util::sync::CancellationToken;
 use vaultemort::{
     NetworkConfig, Storage, SyncOptions, identity,
@@ -23,13 +31,15 @@ use vaultemort::{
 use crate::{
     repositories::{
         agent::{self, Agents},
+        external_http::ExternalHttpRequest,
         vault,
     },
     utils::{
         admin_auth::{self, SignedAdminRequest},
+        api_error::ApiError,
+        app_state::AppState,
         validation,
     },
-    utils::{api_error::ApiError, app_state::AppState},
 };
 
 pub(crate) struct TestVolume {
@@ -167,6 +177,35 @@ pub(crate) fn app_state(volume: &TestVolume) -> AppState {
     }
 }
 
+pub(crate) async fn spawn_mock_fly_server(
+    responses: Vec<(u16, &'static str)>,
+) -> HashMap<String, String> {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+
+    tokio::spawn(async move {
+        for (status, response_body) in responses {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buffer = vec![0u8; 8192];
+            let _ = stream.read(&mut buffer).await;
+            let http_response = format!(
+                "HTTP/1.1 {status} OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                response_body.len(),
+                response_body
+            );
+            stream.write_all(http_response.as_bytes()).await.unwrap();
+        }
+    });
+
+    let mut overrides = HashMap::new();
+    overrides.insert(
+        "https://api.fly.io/graphql".to_owned(),
+        format!("http://{addr}/graphql"),
+    );
+
+    overrides
+}
+
 pub(crate) async fn online_vault(volume: &mut TestVolume) -> TestPeer {
     let peer = seeded_peer(volume).await;
     volume.network.peers = vec![peer.address.clone()];
@@ -229,7 +268,44 @@ pub(crate) fn sign_admin_auth(token: &str, action: &str, payload: &str) -> Strin
     .unwrap()
 }
 
+pub(crate) fn sign_proxy_auth(token: &str, request: &ExternalHttpRequest) -> String {
+    let payload = hash_proxy_request(request);
+    sign_admin_auth(token, "proxy_external_request", &payload)
+}
+
 // support
+fn hash_proxy_request(request: &ExternalHttpRequest) -> String {
+    let mut hasher = Sha256::new();
+    hash_len_prefixed(&mut hasher, &request.method);
+    hasher.update(b"\n");
+    hash_len_prefixed(&mut hasher, &request.url);
+    hasher.update(b"\n");
+
+    let mut headers: Vec<(String, &str)> = Vec::new();
+    for (name, value) in &request.headers {
+        headers.push((name.to_ascii_lowercase(), value.as_str()));
+    }
+    headers.sort();
+
+    hasher.update(headers.len().to_string().as_bytes());
+    hasher.update(b"\n");
+    for (name, value) in headers {
+        hash_len_prefixed(&mut hasher, &name);
+        hasher.update(b"=");
+        hash_len_prefixed(&mut hasher, value);
+        hasher.update(b"\n");
+    }
+
+    hash_len_prefixed(&mut hasher, &request.body);
+    hex::encode(hasher.finalize())
+}
+
+fn hash_len_prefixed(hasher: &mut Sha256, value: &str) {
+    hasher.update(value.len().to_string().as_bytes());
+    hasher.update(b":");
+    hasher.update(value.as_bytes());
+}
+
 fn seed_operations() -> Vec<Operation> {
     vec![Operation::Set("/app/SEED".to_owned(), "seed".to_owned())]
 }

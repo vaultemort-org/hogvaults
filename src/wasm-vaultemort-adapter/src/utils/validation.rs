@@ -41,10 +41,13 @@ pub fn require_non_blank(value: &str, message: &str) -> Result<(), WasmError> {
     Ok(())
 }
 
-pub fn require_rotation_provider(provider: &str) -> Result<(), WasmError> {
-    if provider != "fly" {
+pub fn require_valid_uri_query(query: &str) -> Result<(), WasmError> {
+    let has_invalid = query
+        .bytes()
+        .any(|byte| byte <= 0x20 || byte == 0x7f || byte == b'#');
+    if has_invalid {
         return Err(WasmError::BadRequest(
-            "Unsupported rotation provider.".to_owned(),
+            "URI query parameters cannot contain spaces, '#', or control characters.".to_owned(),
         ));
     }
 

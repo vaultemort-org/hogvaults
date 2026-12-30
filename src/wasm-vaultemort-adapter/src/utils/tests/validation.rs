@@ -102,29 +102,34 @@ mod require_non_blank {
     }
 }
 
-mod require_rotation_provider {
+mod require_valid_uri_query {
     use super::*;
 
-    mod when_provider_is_supported {
+    mod when_query_is_valid {
         use super::*;
 
         #[test]
         fn it_succeeds() {
-            assert_eq!(validation::require_rotation_provider("fly"), Ok(()));
+            assert_eq!(
+                validation::require_valid_uri_query("sslmode=verify-full&app=web"),
+                Ok(())
+            );
         }
     }
 
-    mod when_provider_is_unknown {
+    mod when_query_contains_spaces_or_hash {
         use super::*;
 
         #[test]
         fn it_returns_bad_request() {
-            let error = rejection(validation::require_rotation_provider("unknown"));
-
-            assert_eq!(
-                error,
-                WasmError::BadRequest("Unsupported rotation provider.".to_owned())
-            );
+            assert!(matches!(
+                validation::require_valid_uri_query("sslmode=verify-full #bad"),
+                Err(WasmError::BadRequest(_))
+            ));
+            assert!(matches!(
+                validation::require_valid_uri_query("a=1#frag"),
+                Err(WasmError::BadRequest(_))
+            ));
         }
     }
 }

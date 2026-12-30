@@ -4,6 +4,16 @@ const FLY_GRAPHQL_URL: &str = "https://api.fly.io/graphql";
 const DEFAULT_EXPIRY_HOURS: u64 = 24 * 365 * 20;
 const MAX_ERROR_BODY_CHARS: usize = 500;
 
+pub const fn provider() -> RotationProvider {
+    RotationProvider {
+        id: "fly",
+        validate_issue: validate_issue_request,
+        issue: issue_from_json,
+        validate_revoke: validate_revoke_request,
+        revoke: revoke_from_json,
+    }
+}
+
 pub async fn create_deploy_token(
     send: &ExternalHttpSender,
     params: &DeployTokenParams,
@@ -58,6 +68,59 @@ pub async fn revoke_token(
 }
 
 // support
+fn validate_issue_request(request_json: &str) -> Result<(), WasmError> {
+    let request: DeployTokenParams = serde_json::from_str(request_json)
+        .map_err(|error| WasmError::BadRequest(format!("Invalid Fly issue request: {error}")))?;
+
+    validation::require_non_blank(&request.credential, "Fly.io maintenance token is required.")?;
+    validation::require_non_blank(&request.app, "Fly.io app name is required.")?;
+    validation::require_non_blank(&request.name, "Token name is required.")?;
+
+    if request.expiry_hours == Some(0) {
+        return Err(WasmError::BadRequest(
+            "Expiry hours must be greater than zero.".to_owned(),
+        ));
+    }
+
+    Ok(())
+}
+
+fn validate_revoke_request(request_json: &str) -> Result<(), WasmError> {
+    let request: RevokeTokenParams = serde_json::from_str(request_json)
+        .map_err(|error| WasmError::BadRequest(format!("Invalid Fly revoke request: {error}")))?;
+
+    validation::require_non_blank(&request.credential, "Fly.io maintenance token is required.")?;
+    validation::require_non_blank(&request.external_id, "Token ID to revoke is required.")?;
+
+    Ok(())
+}
+
+fn issue_from_json<'a>(send: &'a ExternalHttpSender, request_json: &'a str) -> IssueFuture<'a> {
+    Box::pin(async move {
+        let params: DeployTokenParams = serde_json::from_str(request_json).map_err(|error| {
+            WasmError::internal(format!(
+                "failed to decode validated Fly issue request: {error}"
+            ))
+        })?;
+
+        let issued = create_deploy_token(send, &params).await?;
+        Ok(issued)
+    })
+}
+
+fn revoke_from_json<'a>(send: &'a ExternalHttpSender, request_json: &'a str) -> RevokeFuture<'a> {
+    Box::pin(async move {
+        let params: RevokeTokenParams = serde_json::from_str(request_json).map_err(|error| {
+            WasmError::internal(format!(
+                "failed to decode validated Fly revoke request: {error}"
+            ))
+        })?;
+
+        revoke_token(send, &params).await?;
+        Ok(())
+    })
+}
+
 async fn lookup_app_info(
     send: &ExternalHttpSender,
     credential: &str,

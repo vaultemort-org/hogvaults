@@ -4,8 +4,8 @@ mod validator;
 use serde::Deserialize;
 
 use crate::{
-    repositories::fly::{self, DeployTokenParams, IssuedToken},
-    utils::{external_http::ExternalHttpSender, validation, wasm_error::WasmError},
+    repositories::rotation_provider::{self, IssuedToken, RotationProvider},
+    utils::{external_http::ExternalHttpSender, wasm_error::WasmError},
 };
 use validator::parse_params;
 
@@ -15,13 +15,8 @@ pub use main::issue_provider_token_usecase;
 pub use validator::RawParams;
 
 #[derive(Deserialize)]
-struct RawIssueRequest {
+struct RawProviderEnvelope {
     provider: String,
-    credential: String,
-    app: String,
-    name: String,
-    #[serde(default)]
-    expiry_hours: Option<u64>,
 }
 
 #[cfg(test)]

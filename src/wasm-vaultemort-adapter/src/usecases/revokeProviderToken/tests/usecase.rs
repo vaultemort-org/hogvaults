@@ -45,3 +45,24 @@ mod when_fly_fails {
         );
     }
 }
+
+mod when_planetscale_revokes_a_credential {
+    use super::*;
+
+    #[tokio::test]
+    async fn it_returns_ok() {
+        let (send, _) = mock_http_sender(vec![Ok(ExternalHttpResponse {
+            status: 204,
+            body: String::new(),
+        })]);
+
+        let result = revoke_provider_token_usecase(RawParams {
+            request_json: r#"{"provider":"planetscale","credential":"id:sec","engine":"postgres","organization":"acme","database":"app","branch":"main","external_id":"role_1","successor":"postgres"}"#
+                .to_owned(),
+            send,
+        })
+        .await;
+
+        assert_eq!(result, Ok(()));
+    }
+}

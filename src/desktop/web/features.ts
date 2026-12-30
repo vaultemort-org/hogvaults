@@ -1,5 +1,9 @@
 import { invoke, type InvokeArgs } from "@tauri-apps/api/core";
-import type { Features } from "hogvaults-frontend/src/features";
+import type {
+  ExternalHttpRequest,
+  ExternalHttpResponse,
+  Features,
+} from "hogvaults-frontend/src/features";
 import "./webview";
 
 export const features: Features = {
@@ -9,6 +13,10 @@ export const features: Features = {
     read: (name) => command("saved_connection", { name }),
     save: (connection) => command("save_connection", { connection }),
     forget: (name) => command("forget_saved_connection", { name }),
+  },
+  externalHttp: {
+    send: (request: ExternalHttpRequest) =>
+      command<ExternalHttpResponse>("send_external_request", { request }),
   },
   saveFile: (fileName, content) => command("export_vault", { fileName, content }),
 };

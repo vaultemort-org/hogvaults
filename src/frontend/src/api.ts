@@ -1,16 +1,23 @@
 import initWasm, {
   fetch_vault as wasmFetchVault,
   check_nodes_status as wasmCheckNodesStatus,
+  issue_provider_token as wasmIssueProviderToken,
   member_id as wasmMemberId,
   generate_member as wasmGenerateMember,
   publish_changes as wasmPublishChanges,
   read_active_vault as wasmReadActiveVault,
   reconnect_node as wasmReconnectNode,
+  revoke_provider_token as wasmRevokeProviderToken,
   sign_admin_request as wasmSignAdminRequest,
   start_node as wasmStartNode,
   stop_node as wasmStopNode,
 } from "./wasm/hogvaults_wasm";
-import { features } from "./features";
+import { features, type ExternalHttpRequest } from "./features";
+import type {
+  CreatedRotatedCredential,
+  RotationCreateRequest,
+  RotationRevokeRequest,
+} from "./rotation";
 
 export const MAX_METADATA_VALUE_BYTES = 16384;
 
@@ -567,6 +574,57 @@ export function deletePersistentNode(
     method: "DELETE",
     extraPeers,
   });
+}
+
+function buildExternalHttpCallback(token: string, extraPeers: string[]) {
+  const context = {
+    signAdminRequest: async (action: string, payload: string) => {
+      await ensureWasm();
+
+      try {
+        return wasmSignAdminRequest(token, action, payload, JSON.stringify(extraPeers));
+      } catch (error) {
+        throw toWasmClientError(error);
+      }
+    },
+  };
+
+  return async (requestJson: string): Promise<string> => {
+    const request = JSON.parse(requestJson) as ExternalHttpRequest;
+    const response = await features.externalHttp.send(request, context);
+    return JSON.stringify(response);
+  };
+}
+
+export async function issueProviderToken(
+  token: string,
+  request: RotationCreateRequest,
+  extraPeers: string[] = [],
+): Promise<CreatedRotatedCredential> {
+  await ensureWasm();
+
+  try {
+    const sendHttp = buildExternalHttpCallback(token, extraPeers);
+    const raw = await wasmIssueProviderToken(JSON.stringify(request), sendHttp);
+    return JSON.parse(raw) as CreatedRotatedCredential;
+  } catch (error) {
+    throw toWasmClientError(error);
+  }
+}
+
+export async function revokeProviderToken(
+  token: string,
+  request: RotationRevokeRequest,
+  extraPeers: string[] = [],
+): Promise<void> {
+  await ensureWasm();
+
+  try {
+    const sendHttp = buildExternalHttpCallback(token, extraPeers);
+    await wasmRevokeProviderToken(JSON.stringify(request), sendHttp);
+  } catch (error) {
+    throw toWasmClientError(error);
+  }
 }
 
 export function splitSecretPath(fullPath: string): { directoryPath: string; name: string } {

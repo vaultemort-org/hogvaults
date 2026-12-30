@@ -7,6 +7,7 @@ pub enum WasmError {
     BadRequest(String),
     Unauthorized(String),
     StaleVault,
+    Provider(String),
     Internal(String),
 }
 
@@ -63,6 +64,11 @@ pub fn encode_error(error: &WasmError) -> String {
             message: "Vault changed on the server while you were editing. Reload the latest version before publishing."
                 .to_owned(),
         },
+        WasmError::Provider(message) => ErrorPayload {
+            status: 502,
+            code: "provider_error",
+            message: message.clone(),
+        },
         WasmError::Internal(message) => ErrorPayload {
             status: 500,
             code: "internal_error",
@@ -75,8 +81,9 @@ pub fn encode_error(error: &WasmError) -> String {
 
 pub fn to_js_json<T: Serialize>(result: Result<T, WasmError>) -> Result<String, JsValue> {
     match result {
-        Ok(value) => serde_json::to_string(&value)
-            .map_err(|error| JsValue::from_str(&error.to_string())),
+        Ok(value) => {
+            serde_json::to_string(&value).map_err(|error| JsValue::from_str(&error.to_string()))
+        }
         Err(error) => {
             let encoded = encode_error(&error);
             Err(JsValue::from_str(&encoded))

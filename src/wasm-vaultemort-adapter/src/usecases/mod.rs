@@ -6,12 +6,16 @@ pub mod fetch_vault;
 pub mod generate_member;
 #[path = "getMemberId/mod.rs"]
 pub mod get_member_id;
+#[path = "issueProviderToken/mod.rs"]
+pub mod issue_provider_token;
 #[path = "publishChanges/mod.rs"]
 pub mod publish_changes;
 #[path = "readActiveVault/mod.rs"]
 pub mod read_active_vault;
 #[path = "reconnectNode/mod.rs"]
 pub mod reconnect_node;
+#[path = "revokeProviderToken/mod.rs"]
+pub mod revoke_provider_token;
 #[path = "signAdminRequest/mod.rs"]
 pub mod sign_admin_request;
 #[path = "startNode/mod.rs"]

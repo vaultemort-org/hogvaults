@@ -1,7 +1,11 @@
 use std::{
+    collections::VecDeque,
     fs,
     path::PathBuf,
-    sync::atomic::{AtomicU64, Ordering},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 
 use vaultemort::{
@@ -14,7 +18,10 @@ use vaultemort::{
     },
 };
 
-use crate::utils::wasm_error::WasmError;
+use crate::utils::{
+    external_http::{ExternalHttpRequest, ExternalHttpResponse, ExternalHttpSender},
+    wasm_error::WasmError,
+};
 
 static NEXT_TEST_ID: AtomicU64 = AtomicU64::new(0);
 
@@ -159,4 +166,25 @@ pub(crate) async fn start_local_peer(
         .unwrap();
 
     (addr, shutdown)
+}
+
+pub(crate) fn mock_http_sender(
+    responses: Vec<Result<ExternalHttpResponse, WasmError>>,
+) -> (ExternalHttpSender, Arc<Mutex<Vec<ExternalHttpRequest>>>) {
+    let queue = Arc::new(Mutex::new(VecDeque::from(responses)));
+    let captured = Arc::new(Mutex::new(Vec::new()));
+    let captured_clone = Arc::clone(&captured);
+
+    let sender: ExternalHttpSender = Box::new(move |request| {
+        captured_clone.lock().unwrap().push(request);
+        let next = queue
+            .lock()
+            .unwrap()
+            .pop_front()
+            .expect("unexpected extra HTTP request");
+
+        Box::pin(async move { next })
+    });
+
+    (sender, captured)
 }

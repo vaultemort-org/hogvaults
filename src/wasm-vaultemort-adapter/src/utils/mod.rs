@@ -1,3 +1,4 @@
+pub mod external_http;
 pub mod token;
 pub mod validation;
 pub mod wasm_error;

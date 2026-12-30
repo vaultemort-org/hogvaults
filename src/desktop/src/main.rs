@@ -1,5 +1,6 @@
 mod commands;
 mod repositories;
+mod usecases;
 
 fn main() {
     tauri::Builder::default()
@@ -12,6 +13,7 @@ fn main() {
             commands::forget_saved_connection,
             commands::export_vault,
             commands::open_link,
+            commands::send_external_request,
         ])
         .run(tauri::generate_context!())
         .expect("run hogvaults desktop");

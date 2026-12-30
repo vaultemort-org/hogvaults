@@ -2,14 +2,16 @@ mod repositories;
 mod usecases;
 mod utils;
 
+use js_sys::Function;
 use wasm_bindgen::prelude::*;
 
 use crate::{
     usecases::{
-        check_nodes_status, fetch_vault, generate_member, get_member_id, publish_changes,
-        read_active_vault, reconnect_node, sign_admin_request, start_node, stop_node,
+        check_nodes_status, fetch_vault, generate_member, get_member_id, issue_provider_token,
+        publish_changes, read_active_vault, reconnect_node, revoke_provider_token,
+        sign_admin_request, start_node, stop_node,
     },
-    utils::wasm_error::to_js_json,
+    utils::{external_http, wasm_error::to_js_json},
 };
 
 #[wasm_bindgen]
@@ -122,6 +124,40 @@ pub async fn check_nodes_status(token: String, node_ids_json: String) -> Result<
         node_ids_json,
     })
     .await;
+
+    to_js_json(result)
+}
+
+#[wasm_bindgen]
+pub async fn issue_provider_token(
+    request_json: String,
+    send_http: Function,
+) -> Result<String, JsValue> {
+    let send = external_http::from_js_function(send_http);
+
+    let result =
+        issue_provider_token::issue_provider_token_usecase(issue_provider_token::RawParams {
+            request_json,
+            send,
+        })
+        .await;
+
+    to_js_json(result)
+}
+
+#[wasm_bindgen]
+pub async fn revoke_provider_token(
+    request_json: String,
+    send_http: Function,
+) -> Result<String, JsValue> {
+    let send = external_http::from_js_function(send_http);
+
+    let result =
+        revoke_provider_token::revoke_provider_token_usecase(revoke_provider_token::RawParams {
+            request_json,
+            send,
+        })
+        .await;
 
     to_js_json(result)
 }

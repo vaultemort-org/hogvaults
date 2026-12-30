@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { readersForPath, shortId, splitSecretPath, type SecretRowState } from "./api";
 import { positionRowTooltip } from "./rowTooltip";
+import type { RotationMetadata } from "./rotation";
 import { TrashIcon } from "./TrashIcon";
 
 type SecretsViewProps = {
@@ -8,6 +9,7 @@ type SecretsViewProps = {
   secrets: Record<string, string>;
   secretStates: Record<string, SecretRowState>;
   notes: Record<string, string>;
+  rotations: Record<string, RotationMetadata>;
   members: Record<string, string[]>;
   labels: Record<string, string>;
   search: string;
@@ -15,6 +17,7 @@ type SecretsViewProps = {
   onOpenCreate: (prefillPath?: string) => void;
   onOpenEdit: (path: string) => void;
   onQueueDelete: (path: string) => void;
+  onOpenRotate: (path: string) => void;
   onCopy: (label: string, text: string) => void;
 };
 
@@ -23,6 +26,7 @@ type SecretEntry = {
   name: string;
   value: string;
   note: string;
+  rotation: RotationMetadata | null;
   state: SecretRowState;
 };
 
@@ -31,6 +35,7 @@ export function SecretsView({
   secrets,
   secretStates,
   notes,
+  rotations,
   members,
   labels,
   search,
@@ -38,6 +43,7 @@ export function SecretsView({
   onOpenCreate,
   onOpenEdit,
   onQueueDelete,
+  onOpenRotate,
   onCopy,
 }: SecretsViewProps) {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
@@ -84,6 +90,7 @@ export function SecretsView({
         name,
         value: secrets[fullPath],
         note,
+        rotation: rotations[fullPath] ?? null,
         state: secretStates[fullPath] ?? "unchanged",
       };
 
@@ -96,7 +103,7 @@ export function SecretsView({
     }
 
     return Array.from(map.entries()).sort(([a], [b]) => a.localeCompare(b));
-  }, [secrets, secretStates, notes, search]);
+  }, [secrets, secretStates, notes, rotations, search]);
 
   const readersByPath = useMemo(() => {
     const readers = new Map<string, string[]>();
@@ -252,6 +259,28 @@ export function SecretsView({
                                 {entry.note}
                               </span>
                             )}
+                            {isAdmin && entry.rotation && (entry.rotation.previous || entry.rotation.pending_revocations.length > 0) && (
+                              <div className="rotation-badges">
+                                {entry.rotation.previous && (
+                                  <button
+                                    type="button"
+                                    className="rotation-pill"
+                                    onClick={() => onOpenRotate(entry.fullPath)}
+                                  >
+                                    1 previous token active
+                                  </button>
+                                )}
+                                {entry.rotation.pending_revocations.length > 0 && (
+                                  <button
+                                    type="button"
+                                    className="rotation-pill warning"
+                                    onClick={() => onOpenRotate(entry.fullPath)}
+                                  >
+                                    {entry.rotation.pending_revocations.length} unrevoked
+                                  </button>
+                                )}
+                              </div>
+                            )}
                           </div>
 
                           <div className="secret-value-col">
@@ -306,6 +335,22 @@ export function SecretsView({
                                 <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
                               </svg>
                             </button>
+                            {isAdmin && entry.rotation && entry.state !== "added" && (
+                              <button
+                                type="button"
+                                className="icon-btn icon-rotate"
+                                title="Rotate Secret"
+                                aria-label={`Rotate ${entry.fullPath}`}
+                                onClick={() => onOpenRotate(entry.fullPath)}
+                              >
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                  <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                                  <path d="M3 3v5h5" />
+                                  <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+                                  <path d="M16 16h5v5" />
+                                </svg>
+                              </button>
+                            )}
                             {isAdmin && (
                               <button
                                 type="button"

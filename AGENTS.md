@@ -25,6 +25,7 @@ The examples below use a made-up `renameItem` use case and `item` repository. Re
 - Folder modules (`usecases/*`, `repositories/*`, `routes`) keep all imports in `mod.rs`. Child files start with `use super::*;`. Flat files (`utils/*.rs`) import at the top.
 - Separate each stage with a blank line. Skip stages that do not apply.
 - Leave a blank line after every `if` block, unless the next line closes the enclosing block.
+- Leave a blank line above item-level compiler attributes (`#[cfg(...)]`, `#[allow(...)]`) when another line precedes them.
 - Return `Ok(value)`, `Ok(Struct { ... })`, or `Ok(())` for no value.
 - Return a struct literal directly inside `Ok`. Assign existing values only. Compute calls, conversions, and conditions first:
 
@@ -87,7 +88,7 @@ pub fn list(path: &Path) -> Result<Vec<Item>, ApiError> {
 | --- | --- | --- |
 | Success | `main.rs` | none, `Ok(response)` |
 | Params error | `validator.rs` | `BadRequest` (400), `Unauthorized` (401) |
-| Failure | `main.rs`, repositories, utils | `Internal` (500), `StaleVault` (409) |
+| Failure | `main.rs`, repositories, utils | `Internal` (500), `StaleVault` (409), `Provider` (502) |
 
 - Build generic 500 errors with `ApiError::internal(detail)`. Match `ApiError::Internal(_)` in tests.
 - `RateLimited` (429) belongs to middleware only.
@@ -207,6 +208,11 @@ fn rename(params: &Params, current: Item) -> Result<Item, ApiError> {
 - Check only. Do not normalize, enrich, transform, or write data.
 - `RawParams` is `pub` and mirrors what the route passes. `Params` and `parse_params` are `pub(super)`.
 - Check in this order: credentials → access → request fields. Reuse `utils/validation.rs` helpers.
+- Keep `validator.rs` in fixed order: `use super::*;` → local allowlist constants (if any) → `RawParams` → `Params` → `parse_params` → `// support`.
+- Use `pub(super) async fn parse_params(raw_params: RawParams)` for async use cases so `main.rs` always starts with `let params = parse_params(raw_params).await?;`.
+- For signed admin requests, bind `let verified = admin_auth::verify(raw_params.auth, "<action>", &payload)?;` with the action string inline, then sync and call `vault::require_admin`.
+- Move shared field checks into `utils/validation.rs` and use-case-specific multi-step checks into private `validate_*` helpers below `// support`.
+- Prefer plain structs and `if` checks over tagged enums and single-arm `match` expressions.
 
 `usecases/renameItem/validator.rs`:
 
@@ -245,7 +251,7 @@ pub(super) async fn parse_params(raw_params: RawParams) -> Result<Params, ApiErr
 ## Repositories
 
 - Use a singular camelCase folder per repository (e.g. `repositories/agent/`, `repositories/persistentNode/`). Register its snake_case module in `repositories/mod.rs`. Use `#[path = "camelCase/mod.rs"]` only when the folder name differs from the module name.
-- Keep imports, constants, repository-owned types, public function re-exports, and test registration in `mod.rs`. Put test-only imports inside its `#[cfg(test)] mod tests` block.
+- Keep only module declarations, imports, repository-owned types, public re-exports, and test registration in `mod.rs` — no constants, values, or functions. Put constants in `main.rs` or a dedicated private file. Put test-only imports inside its `#[cfg(test)] mod tests` block.
 - Implement public data operations in `main.rs`. Keep private helpers below `// support` in that file.
 - Use cases may import repository functions and types. Repositories must not depend on use cases or their types.
 - Hide storage and network details behind data-oriented functions.
@@ -271,7 +277,6 @@ use std::{fs, path::Path};
 
 use crate::utils::{api_error::ApiError, storage};
 
-const NAME_FILE: &str = "name";
 
 pub use main::{read, write};
 
@@ -294,6 +299,8 @@ mod tests {
 
 ```rust
 use super::*;
+
+const NAME_FILE: &str = "name";
 
 pub fn read(store_path: &Path, id: &str) -> Result<Item, ApiError> {
     let path = store_path.join(id).join(NAME_FILE);

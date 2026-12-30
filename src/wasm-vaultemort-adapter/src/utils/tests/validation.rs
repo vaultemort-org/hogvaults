@@ -77,3 +77,54 @@ mod parse_peer_addrs {
         }
     }
 }
+
+mod require_non_blank {
+    use super::*;
+
+    mod when_value_is_present {
+        use super::*;
+
+        #[test]
+        fn it_succeeds() {
+            assert_eq!(validation::require_non_blank("ok", "Required."), Ok(()));
+        }
+    }
+
+    mod when_value_is_blank {
+        use super::*;
+
+        #[test]
+        fn it_returns_bad_request() {
+            let error = rejection(validation::require_non_blank("   ", "Required."));
+
+            assert_eq!(error, WasmError::BadRequest("Required.".to_owned()));
+        }
+    }
+}
+
+mod require_rotation_provider {
+    use super::*;
+
+    mod when_provider_is_supported {
+        use super::*;
+
+        #[test]
+        fn it_succeeds() {
+            assert_eq!(validation::require_rotation_provider("fly"), Ok(()));
+        }
+    }
+
+    mod when_provider_is_unknown {
+        use super::*;
+
+        #[test]
+        fn it_returns_bad_request() {
+            let error = rejection(validation::require_rotation_provider("unknown"));
+
+            assert_eq!(
+                error,
+                WasmError::BadRequest("Unsupported rotation provider.".to_owned())
+            );
+        }
+    }
+}

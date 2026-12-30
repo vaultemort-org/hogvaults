@@ -32,3 +32,21 @@ pub fn to_endpoint_addrs(peer_ids: &[String]) -> Result<Vec<EndpointAddr>, WasmE
 
     Ok(peers)
 }
+
+pub fn require_non_blank(value: &str, message: &str) -> Result<(), WasmError> {
+    if value.trim().is_empty() {
+        return Err(WasmError::BadRequest(message.to_owned()));
+    }
+
+    Ok(())
+}
+
+pub fn require_rotation_provider(provider: &str) -> Result<(), WasmError> {
+    if provider != "fly" {
+        return Err(WasmError::BadRequest(
+            "Unsupported rotation provider.".to_owned(),
+        ));
+    }
+
+    Ok(())
+}

@@ -2,9 +2,13 @@ use tauri::AppHandle;
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
-use crate::repositories::{
-    saved_connection::{self, SavedConnection},
-    vault_export,
+use crate::{
+    repositories::{
+        external_http::{ExternalHttpRequest, ExternalHttpResponse},
+        saved_connection::{self, SavedConnection},
+        vault_export,
+    },
+    usecases::send_external_request,
 };
 
 // Keyring calls can wait for an unlock prompt, so every command runs off the main thread.
@@ -88,4 +92,17 @@ pub async fn open_link(app: AppHandle, url: String) -> Result<(), String> {
         .map_err(|error| format!("Could not open the link: {error}"))?;
 
     Ok(())
+}
+
+#[tauri::command]
+pub async fn send_external_request(
+    request: ExternalHttpRequest,
+) -> Result<ExternalHttpResponse, String> {
+    let response =
+        send_external_request::send_external_request_usecase(send_external_request::RawParams {
+            request,
+        })
+        .await?;
+
+    Ok(response)
 }

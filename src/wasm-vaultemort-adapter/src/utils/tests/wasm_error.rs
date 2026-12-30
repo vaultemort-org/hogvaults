@@ -62,8 +62,7 @@ mod from_usecase_error {
 
         #[test]
         fn it_maps_to_internal_error() {
-            let error =
-                UsecaseError::Failure(Box::new(std::io::Error::other("disk error")).into());
+            let error = UsecaseError::Failure(Box::new(std::io::Error::other("disk error")).into());
 
             let mapped = WasmError::from(error);
 
@@ -117,6 +116,20 @@ mod encode_error {
                 parsed["message"],
                 "Vault changed on the server while you were editing. Reload the latest version before publishing."
             );
+        }
+    }
+
+    mod when_encoding_provider_error {
+        use super::*;
+
+        #[test]
+        fn it_serializes_502_payload() {
+            let encoded = encode_error(&WasmError::Provider("Fly failed.".to_owned()));
+            let parsed: Value = serde_json::from_str(&encoded).unwrap();
+
+            assert_eq!(parsed["status"], 502);
+            assert_eq!(parsed["code"], "provider_error");
+            assert_eq!(parsed["message"], "Fly failed.");
         }
     }
 

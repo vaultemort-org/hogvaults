@@ -16,7 +16,3 @@ git submodule update --init vendor/vaultemort
 # navigate to http://localhost:3000
 ```
 
-## Deployment
-
-There is a GitHub Actions deployment workflow that has to be triggered manually.
-

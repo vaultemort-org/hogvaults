@@ -1,7 +1,7 @@
 # Hogvaults Vaultemort Rebuild Specification
 
 ## Architecture
-- Rebuild Hogvaults from HashiCorp Vault wrapper to a Rust + React web app powered by `infinition-jp/vaultemort` (Ed25519-signed, `age`-encrypted secrets over Iroh P2P mesh).
+- Rebuild Hogvaults from HashiCorp Vault wrapper to a Rust + React web app powered by `vaultemort-org/vaultemort` (Ed25519-signed, `age`-encrypted secrets over Iroh P2P mesh).
 - Consume `vaultemort` as a Rust library via git submodule at `vendor/vaultemort` (`path = "vendor/vaultemort"` in `Cargo.toml`); Fly remote builders need zero GitHub tokens.
 - Single Rust binary (`hogvaults`, Axum) serving API + static React 19 / Vite SPA; drop HashiCorp Vault, `backend-audits`, Caddy, Serf, and runit.
 - Single Fly.io machine (`app = "hogvaults"`, `shared-cpu-1x`) with one persistent volume at `/mnt/persistent_volume`. The machine stays running (`auto_stop_machines = "off"`) so persistent nodes stay online.

@@ -5,7 +5,7 @@ use std::sync::Mutex;
 use keyring::{Entry, Error as KeyringError};
 use serde::{Deserialize, Serialize};
 
-const KEYRING_SERVICE: &str = "jp.infinition.hogvaults";
+const KEYRING_SERVICE: &str = "org.vaultemort.hogvaults";
 const KEYRING_USER: &str = "saved-connections";
 
 // All connections share one keyring entry, so concurrent read-modify-write updates must take turns.

@@ -2295,7 +2295,11 @@ function HogvaultsApp() {
       {!shownModal && notifications}
 
       <footer>
-        <span>Made with ♥ by <a href="https://infinition.jp/" target="_blank" rel="noopener noreferrer">Infinition.jp</a></span>
+        <span>
+          Made with ♥ by <a href="https://github.com/vaultemort-org" target="_blank" rel="noopener noreferrer">Vaultemort team</a>
+          <br />
+          Sponsored by <a href="https://infinition.jp/" target="_blank" rel="noopener noreferrer">Infinition</a>
+        </span>
         <span>© 2026–now Hogvaults™</span>
       </footer>
     </div>

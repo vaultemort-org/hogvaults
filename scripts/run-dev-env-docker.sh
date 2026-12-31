@@ -19,16 +19,8 @@ case "$COMMAND" in
     fi
     ;;
 
-  fly-shell)
-    if [ "$#" -eq 0 ]; then
-      COMPOSE_MENU=0 docker compose -f ./scripts/support/dev-env-docker-compose.yml run --remove-orphans shell fly ssh console --config fly.production.toml --process-group state
-    else
-      COMPOSE_MENU=0 docker compose -f ./scripts/support/dev-env-docker-compose.yml run --remove-orphans shell fly ssh console --config fly.production.toml --process-group state --pty -C "/usr/app/${1#./}"
-    fi
-    ;;
-
   *)
-    COMPOSE_MENU=0 docker compose -f ./scripts/support/dev-env-docker-compose.yml up --build
-    COMPOSE_MENU=0 docker compose -f ./scripts/support/dev-env-docker-compose.yml down
+    echo "Usage: $0 shell [command...]" >&2
+    exit 1
     ;;
 esac

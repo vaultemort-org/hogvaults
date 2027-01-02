@@ -1496,7 +1496,7 @@ dependencies = [
 
 [[package]]
 name = "hogvaults-desktop"
-version = "2.0.0"
+version = "0.1.0"
 dependencies = [
  "keyring",
  "reqwest",

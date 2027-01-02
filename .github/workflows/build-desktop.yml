@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: build-desktop
@@ -16,8 +16,6 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
 
       - name: Checkout vaultemort submodule
         run: git submodule update --init --depth 1
@@ -41,3 +39,29 @@ jobs:
           name: hogvaults-desktop-macOS
           if-no-files-found: error
           path: src/desktop/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(sed -n 's/^version = "\([^"]*\)"/\1/p' src/desktop/Cargo.toml | head -n 1)"
+          tag="v$version"
+
+          shopt -s nullglob
+          assets=(
+            src/desktop/target/release/bundle/deb/*.deb
+            src/desktop/target/release/bundle/appimage/*.AppImage
+            src/desktop/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
+          )
+          if [ "${#assets[@]}" -eq 0 ]; then
+            echo "No release assets found" >&2
+            exit 1
+          fi
+
+          if gh release view "$tag" >/dev/null 2>&1; then
+            git tag -f "$tag"
+            git push --force origin "$tag"
+            gh release upload "$tag" "${assets[@]}" --clobber
+          else
+            gh release create "$tag" "${assets[@]}" --title "$tag" --generate-notes
+          fi
